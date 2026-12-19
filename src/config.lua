@@ -110,4 +110,52 @@ config.upgrades = {
       stat = "maxHp", add = 25, heal = 25 },
 }
 
+-- Audio: playback configuration. Sound design lives in src/audio/sfx.lua,
+-- composition in src/audio/music.lua.
+config.audio = {
+    sampleRate = 44100,      -- sound effects
+    musicSampleRate = 44100, -- music stems; 22050 halves render time and memory on weak devices
+    maxVoices = 16,          -- simultaneous effects; priority >= 4 may exceed it
+    densityDecay = 6,        -- sounds repeated in quick succession get quieter (1/sqrt(1 + density/2))
+    settingsDefaults = { master = 0.8, music = 0.6, sfx = 0.8, mute = false },
+
+    -- volume: base gain; pitchVar: random +- pitch; pool: max sources;
+    -- minInterval: seconds between two starts; priority: 1 (filler) .. 5 (UI/stingers)
+    sounds = {
+        shoot        = { volume = 0.20, pitchVar = 0.05, pool = 3, minInterval = 0.045, priority = 1 },
+        shoot_multi  = { volume = 0.22, pitchVar = 0.04, pool = 3, minInterval = 0.05, priority = 1 },
+        hit          = { volume = 0.22, pitchVar = 0.10, pool = 3, minInterval = 0.07,  priority = 1 },
+        kill         = { volume = 0.32, pitchVar = 0.08, pool = 3, minInterval = 0.05, priority = 2 },
+        explode      = { volume = 0.55, pitchVar = 0.06, pool = 2, minInterval = 0.12, priority = 3 },
+        hurt         = { volume = 0.55, pitchVar = 0.04, pool = 1, minInterval = 0.2, priority = 4 },
+        pickup       = { volume = 0.22, pitchVar = 0, pool = 3, minInterval = 0.03, priority = 2 },
+        levelup      = { volume = 0.55, pool = 1, priority = 5 },
+        upgrade      = { volume = 0.5, pool = 1, priority = 5 },
+        wave         = { volume = 0.55, pool = 1, priority = 4 },
+        menu_move    = { volume = 0.3, pool = 2, minInterval = 0.03, priority = 5 },
+        menu_confirm = { volume = 0.4, pool = 1, priority = 5 },
+        menu_back    = { volume = 0.4, pool = 1, priority = 5 },
+        start        = { volume = 0.55, pool = 1, priority = 5 },
+        victory      = { volume = 0.6, pool = 1, priority = 5 },
+        gameover     = { volume = 0.6, pool = 1, priority = 5 },
+    },
+
+    -- Pickup combo: consecutive pickups climb this pentatonic scale (semitones).
+    pickupScale = { 0, 2, 4, 7, 9, 12 },
+    pickupComboWindow = 0.4,
+
+    music = {
+        fadeIn = 0.8,     -- track gain per second
+        fadeOut = 1.2,
+        duck = 0.45,      -- music level while paused / choosing an upgrade
+        duckSpeed = 4,
+        -- Stem gain over game time: { seconds, gain } points, linear in between.
+        intensity = {
+            base  = { { 0, 1 } },
+            drive = { { 0, 0.5 }, { 90, 1 } },
+            lead  = { { 0, 0 }, { 150, 0 }, { 210, 0.8 }, { 480, 1 } },
+        },
+    },
+}
+
 return config

@@ -2,7 +2,7 @@
 
 Ein kleines 2D-Survival-Roguelite mit [LÖVE](https://love2d.org/) und Lua.
 Überlebe zehn Minuten gegen immer mehr Gegner. Du greifst automatisch an, sammelst Erfahrung und wählst bei jedem Levelaufstieg eines von drei Upgrades.
-Die Grafik besteht nur aus geometrischen Formen, Neonfarben und Partikeln. Es gibt keine externen Assets.
+Die Grafik besteht nur aus geometrischen Formen, Neonfarben und Partikeln. Soundeffekte und Musik werden prozedural erzeugt. Es gibt keine externen Assets.
 
 ## Installation und Start
 
@@ -26,6 +26,7 @@ Die Grafik besteht nur aus geometrischen Formen, Neonfarben und Partikeln. Es gi
 | Menü wählen | W/S, Pfeiltasten, Enter / Leertaste | Steuerkreuz, A | tippen / klicken |
 | Upgrade wählen | 1–3 oder Pfeiltasten + Enter | Steuerkreuz, A | Karte tippen / klicken |
 | Pause | Esc oder P | Start | Pause-Symbol oben rechts |
+| Einstellung ändern | Links/Rechts, Enter | Steuerkreuz, A | Slider klicken / ziehen |
 | Vollbild | F11 oder Alt+Enter | – | – |
 
 Das Spiel pausiert automatisch, wenn das Fenster den Fokus verliert.
@@ -55,13 +56,21 @@ src/input.lua       Tastatur, Gamepad, Touch-Joystick → Bewegungsvektor und ab
 src/render.lua      Zeichnet die Welt (Raster, Entitäten, Partikel, Schadenszahlen)
 src/ui.lua          HUD, Menüs, Level-up-Karten, Treffertests für Maus/Touch
 src/shapes.lua      Neon-Formen, die render.lua und ui.lua gemeinsam nutzen
+src/settings.lua    Einstellungen dauerhaft speichern (settings.txt im LÖVE-Speicherordner)
+src/audio/synth.lua         Audiosynthese: Oszillatoren, Noise, ADSR, FM, Filter, Delay, Reverb
+src/audio/sfx.lua           Sounddesign der Effekte (Rezepte)
+src/audio/music.lua         Komposition und Instrumente der Musik
+src/audio/music_thread.lua  Hintergrund-Thread, der die Musik rendert
+src/audio/manager.lua       Wiedergabe: Pools, Voice-Limit, Musik-Crossfade, Intensität
 tools/headless_test.lua  Automatischer Test ohne LÖVE (siehe unten)
+tools/export_audio.lua   Exportiert alle Sounds und Musik-Stems als WAV
 ```
 
-Zur Struktur aus der Vorgabe kommen drei Dateien hinzu:
+Zur Struktur aus der Vorgabe kommen Dateien hinzu:
 - `render.lua` trennt die Weltdarstellung von der Logik.
 - `shapes.lua` vermeidet doppelten Zeichencode in `render.lua` und `ui.lua`.
-- `tools/headless_test.lua` testet das Spiel automatisch.
+- `settings.lua` und `src/audio/` bilden das Audio-System.
+- `tools/` enthält den automatischen Test und den Audio-Export.
 
 ### Architektur
 
@@ -71,6 +80,63 @@ Zur Struktur aus der Vorgabe kommen drei Dateien hinzu:
 - **Die Bewegung ist framerate-unabhängig.** Sie nutzt delta time. `dt` ist auf 1/20 s begrenzt, damit nach Rucklern nichts durch Wände tunnelt.
 - **Die Darstellung skaliert.** Die logische Höhe ist 720 Einheiten, die Breite folgt dem Seitenverhältnis. Es gibt keine schwarzen Ränder. Schriften werden in echter Pixelgröße gerastert und bleiben deshalb scharf.
 
+## Audio
+
+### Überblick
+
+| Schicht | Datei | Aufgabe |
+|---|---|---|
+| Synthese | `src/audio/synth.lua` | DSP auf Float-Puffern: Oszillatoren (Sinus, Dreieck, Sägezahn und Puls mit PolyBLEP-Antialiasing), Noise, ADSR, FM, Zero-Delay-Feedback-Filter, Delay, Reverb, Sättigung, Mastering |
+| Sounddesign | `src/audio/sfx.lua`, `src/audio/music.lua` | Rezepte der Effekte, Komposition als Daten (Akkorde, Melodien, Patterns) |
+| Wiedergabe | `src/audio/manager.lua` | Source-Pools, Voice-Limit, Musik-Crossfade, Intensität |
+| Konfiguration | `config.audio` in `src/config.lua` | Lautstärken, Pools, Mindestabstände, Prioritäten, Intensitätskurven |
+
+Die Spiellogik ruft nie Audio auf. `game.lua` erzeugt Events wie `shoot`, `hit`, `kill`, `pickup`, `levelup` oder `wave`. `main.lua` reicht sie an `Audio.event` weiter. Der Manager liest den Spielzustand nur, um Track, Intensität und Ducking zu bestimmen.
+
+### Soundeffekte
+
+- Alle Effekte werden beim Start einmal gerendert (ca. 0,3 s) und als `SoundData` gecacht.
+- Der Tonvorrat ist A-Moll/A-Dur, wie die Musik.
+- **Schuss:** Ab 3 Projektilen wird der Schuss schwerer (`shoot_multi`).
+- **Gegner:** Treffer und Tod klingen je Gegnertyp anders hoch. Ein besiegtes Sechseck explodiert hörbar größer.
+- **Erfahrung:** Aufeinanderfolgende XP-Pickups steigen eine pentatonische Leiter hinauf (Combo).
+- **Gegnerring:** Der minütliche Ring wird mit einem tiefen Warnhorn angekündigt (`wave`). Echte Bosse gibt es im Spiel noch nicht. Für einen späteren Boss ist der Sound schon da.
+
+Gegen Lautstärkespitzen und Clipping:
+- Jeder Sound hat einen eigenen Pool. Insgesamt sind höchstens 16 Effekte gleichzeitig hörbar. UI-Sounds und Stinger (Priorität ≥ 4) dürfen das Limit überschreiten.
+- Häufige Sounds haben einen Mindestabstand und eine leichte zufällige Tonhöhe.
+- Sounds, die sich in kurzer Zeit häufen, werden automatisch leiser (Dichte-Abschwächung).
+- Jeder Effekt bekommt einen DC-Filter, kurze Fades gegen Knackser und eine Peak-Normalisierung mit Headroom.
+
+### Musik
+
+- **Hauptmenü:** 80 BPM, ruhiger Ambient-Synthwave mit Septakkorden, Arpeggio mit Echo, FM-Glocken und Reverb.
+- **Gameplay:** 112 BPM, Synthwave/Chiptune mit Oktav-Bass, Sidechain-Pad, Drums mit Fills, Puls-Arpeggio und Chiptune-Lead.
+- **Drei Stems:** `base`, `drive` und `lead` laufen sample-synchron. Sie werden nach Spielzeit eingeblendet: `drive` wird bis 1:30 voll, `lead` kommt ab 2:30 dazu.
+- **Ducking:** In Pause, Level-up und Einstellungen wird die Musik leiser. Wo OpenAL-EFX verfügbar ist, kommt ein Tiefpass dazu.
+- **Nahtlose Loops:** Noten, Delay-, Reverb- und DC-Filter-Ausklänge laufen über das Loop-Ende zurück an den Anfang (zweiter Durchlauf). So entsteht kein hörbarer Übergang.
+- **Lautstärke:** Die Peaks der Stems summieren sich auf unter 1. Der volle Mix erreicht Peak 0,71.
+- **Laden:** Die Musik wird in einem `love.thread` gerendert (Desktop ca. 5 s, das Menü zuerst). Das Spiel startet sofort, die Musik blendet ein, sobald sie fertig ist.
+- **Speicher:** ca. 11 MB (16 Bit, Mono, 44,1 kHz).
+
+### Einstellungen
+
+Im Hauptmenü und im Pausenmenü unter „Einstellungen“:
+- Master-Lautstärke
+- Musik
+- Soundeffekte
+- Stumm
+
+Änderungen wirken sofort. Sie werden in `settings.txt` im LÖVE-Speicherordner gespeichert (Linux: `~/.local/share/love/neon-survivor/`).
+
+### Anhören ohne LÖVE
+
+```bash
+luajit tools/export_audio.lua audio_export
+```
+
+Das schreibt alle Effekte, alle Musik-Stems (je zwei Loops, um die Nahtstelle zu prüfen) und den vollen Gameplay-Mix als WAV-Dateien.
+
 ### Mobile (Android/iOS)
 
 Vorbereitet sind:
@@ -79,6 +145,8 @@ Vorbereitet sind:
 - automatische Pause bei Fokusverlust
 - kein „Beenden“-Menüpunkt auf iOS
 - schmale Bildschirme: Level-up-Karten untereinander, Zeitanzeige versetzt
+- Audio: Source-Pools werden erst bei Bedarf befüllt (insgesamt ca. 30 Sources), die Musik wird im Thread gerendert
+- Auf iOS läuft LuaJIT ohne JIT, das Rendern der Musik dauert dort deutlich länger. Dann `config.audio.musicSampleRate = 22050` setzen. Das halbiert Rechenzeit und Speicher.
 
 Für einen Build das Projekt als `.love` packen und mit [love-android](https://github.com/love2d/love-android) bzw. dem iOS-Xcode-Projekt von LÖVE bauen.
 
@@ -90,7 +158,10 @@ LÖVE wird für den automatischen Test nicht gebraucht, nur LuaJIT:
 luajit tools/headless_test.lua [runs] [seed]
 ```
 
-Der Test stubbt die LÖVE-API und prüft jeden Zeichenaufruf auf gültige Zahlen (nil/NaN). Ein Bot spielt komplette Runden. Getestet werden außerdem Menü, Pause, Mausklick, Touch-Auswahl im Hochformat, Größenänderung und Beenden.
+Der Test stubbt die LÖVE-API und prüft jeden Zeichenaufruf auf gültige Zahlen (nil/NaN). Ein Bot spielt komplette Runden. Getestet werden außerdem:
+- Menü, Pause, Mausklick, Touch-Auswahl im Hochformat, Größenänderung, Beenden
+- Audio: Samples und Lautstärken im gültigen Bereich, Voice-Limit, Musikwechsel zwischen Menü, Spiel und Game over
+- Einstellungen: Slider per Taste und Klick, Stumm, Speichern und Neuladen
 
 Umgebungsvariablen:
 

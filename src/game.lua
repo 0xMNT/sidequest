@@ -1,5 +1,5 @@
 -- Game state and simulation. Pure logic: no drawing, no direct input polling.
--- States: menu, playing, levelup, paused, gameover, victory
+-- States: menu, settings, playing, levelup, paused, gameover, victory
 local config = require("src.config")
 local Player = require("src.player")
 local Spawner = require("src.spawner")
@@ -16,9 +16,15 @@ local Game = {}
 Game.__index = Game
 
 local MENUS = {
-    menu     = { { id = "start", label = "Spielen" }, { id = "quit", label = "Beenden" } },
-    paused   = { { id = "resume", label = "Weiter" }, { id = "restart", label = "Neustart" },
-                 { id = "mainmenu", label = "Hauptmenü" } },
+    menu     = { { id = "start", label = "Spielen" }, { id = "settings", label = "Einstellungen" },
+                 { id = "quit", label = "Beenden" } },
+    paused   = { { id = "resume", label = "Weiter" }, { id = "settings", label = "Einstellungen" },
+                 { id = "restart", label = "Neustart" }, { id = "mainmenu", label = "Hauptmenü" } },
+    settings = { { id = "master", label = "Master-Lautstärke", kind = "slider" },
+                 { id = "music", label = "Musik", kind = "slider" },
+                 { id = "sfx", label = "Soundeffekte", kind = "slider" },
+                 { id = "mute", label = "Stumm", kind = "toggle" },
+                 { id = "back", label = "Zurück", kind = "button" } },
     gameover = { { id = "restart", label = "Nochmal" }, { id = "mainmenu", label = "Hauptmenü" } },
 }
 MENUS.victory = MENUS.gameover
@@ -40,6 +46,9 @@ function Game.new(opts)
     opts = opts or {}
     local self = setmetatable({}, Game)
     self.canQuit = opts.canQuit ~= false
+    self.settings = opts.settings or { master = 1, music = 1, sfx = 1, mute = false }
+    self.settingsReturn = "menu"
+    self.events = {} -- gameplay events for audio etc., drained by main.lua
     self.viewW, self.viewH = 1280, config.virtualHeight
     self.menuTime = 0
     self.quitRequested = false
@@ -63,6 +72,11 @@ function Game:reset()
     self.menuIndex = 1
 end
 
+-- Queues an event for presentation layers (audio). Logic never plays sounds itself.
+function Game:emit(name, arg)
+    self.events[#self.events + 1] = { name = name, arg = arg }
+end
+
 function Game:setState(state)
     self.state = state
     self.menuIndex = 1
@@ -78,7 +92,7 @@ end
 
 function Game:menuItems()
     local items = MENUS[self.state]
-    if self.state == "menu" and not self.canQuit then return { items[1] } end
+    if self.state == "menu" and not self.canQuit then return { items[1], items[2] } end
     return items
 end
 
@@ -104,6 +118,7 @@ function Game:update(dt, moveX, moveY)
     if self.time >= config.winTime then
         self.time = config.winTime
         self:ring(self.player.x, self.player.y, colors.xp, 400, 1.2)
+        self:emit("victory")
         self:setState("victory")
         return
     end
@@ -131,6 +146,7 @@ function Game:update(dt, moveX, moveY)
         self:burst(p.x, p.y, colors.player, 50, 380, 3, 1.0)
         self:ring(p.x, p.y, colors.player, 160, 0.8)
         self.shake = 14
+        self:emit("gameover")
         self:setState("gameover")
         return
     end
@@ -141,8 +157,9 @@ end
 function Game:spawnEnemies(dt)
     local radius = sqrt(self.viewW ^ 2 + self.viewH ^ 2) / 2 + config.spawner.spawnMargin
     local p = self.player
-    local spawned = self.spawner:update(dt, self.time, #self.enemies, p.x, p.y, radius)
+    local spawned, burst = self.spawner:update(dt, self.time, #self.enemies, p.x, p.y, radius)
     for i = 1, #spawned do self.enemies[#self.enemies + 1] = spawned[i] end
+    if burst then self:emit("wave") end
 end
 
 function Game:updateEnemies(dt)
@@ -188,6 +205,7 @@ end
 function Game:onPlayerHurt(amount)
     local p = self.player
     self.shake = fx.shakeOnHurt
+    self:emit("hurt")
     self:floatText(p.x, p.y - 24, "-" .. amount, colors.hp)
     self:burst(p.x, p.y, colors.hp, 14, 220, 2, 0.4)
 end
@@ -213,6 +231,7 @@ function Game:updateWeapon()
             Projectile.new(p.x + cos(a) * p.radius, p.y + sin(a) * p.radius, a, s)
     end
     p.fireTimer = s.cooldown
+    self:emit("shoot", n)
     self:burst(p.x + cos(angle) * p.radius, p.y + sin(angle) * p.radius, colors.projectile, 3, 120, 1.5, 0.15)
 end
 
@@ -243,10 +262,12 @@ end
 function Game:damageEnemy(e, baseDamage, nx, ny, knockback)
     local dmg = max(1, floor(baseDamage * (0.85 + random() * 0.3) + 0.5))
     local killed = e:hit(dmg, nx, ny, knockback)
+    if not killed then self:emit("hit", e.typeId) end
     self:floatText(e.x, e.y - e.radius, dmg, colors.damage)
     self:burst(e.x - nx * e.radius, e.y - ny * e.radius, e.def.color, 4, 160, 1.5, 0.25)
 
     if killed then
+        self:emit("kill", e.typeId)
         e.dead = true
         self.kills = self.kills + 1
         self.gems[#self.gems + 1] = { x = e.x, y = e.y, value = e.xp, speed = 0, magnet = false,
@@ -276,6 +297,7 @@ function Game:updateGems(dt)
         if d < p.radius + 6 then
             g.dead = true
             p.xp = p.xp + g.value
+            self:emit("pickup")
             self:burst(p.x, p.y, colors.xp, 3, 90, 1.5, 0.25)
         end
     end
@@ -293,6 +315,7 @@ function Game:checkLevelUp()
     end
     if self.pendingLevels > 0 then
         self:ring(p.x, p.y, colors.accent, 220, 0.6)
+        self:emit("levelup")
         self:openLevelUp()
     end
 end
@@ -308,6 +331,7 @@ function Game:chooseUpgrade(index)
     if not u then return end
     local p = self.player
     Upgrades.apply(p, u)
+    self:emit("upgrade")
     self.pendingLevels = self.pendingLevels - 1
     if self.pendingLevels > 0 then
         self:openLevelUp()
@@ -373,7 +397,10 @@ end
 function Game:action(a)
     local st = self.state
     if st == "playing" then
-        if a == "pause" or a == "back" then self:setState("paused") end
+        if a == "pause" or a == "back" then
+            self:emit("pause")
+            self:setState("paused")
+        end
         return
     end
 
@@ -384,8 +411,10 @@ function Game:action(a)
             self:chooseUpgrade(digit)
         elseif a == "left" or a == "up" then
             self.choiceIndex = (self.choiceIndex - 2) % n + 1
+            self:emit("menu_move")
         elseif a == "right" or a == "down" then
             self.choiceIndex = self.choiceIndex % n + 1
+            self:emit("menu_move")
         elseif a == "confirm" then
             self:chooseUpgrade(self.choiceIndex)
         end
@@ -394,56 +423,116 @@ function Game:action(a)
 
     local items = self:menuItems()
     if not items then return end
+    local item = items[self.menuIndex]
     if a == "up" then
         self.menuIndex = (self.menuIndex - 2) % #items + 1
+        self:emit("menu_move")
     elseif a == "down" then
         self.menuIndex = self.menuIndex % #items + 1
+        self:emit("menu_move")
+    elseif st == "settings" and (a == "left" or a == "right") then
+        self:adjustSetting(item, a == "left" and -0.1 or 0.1)
     elseif a == "confirm" then
-        self:activate(items[self.menuIndex].id)
-    elseif (a == "pause" or a == "back") and st == "paused" then
-        self:setState("playing")
+        self:activate(item.id)
+    elseif a == "pause" or a == "back" then
+        if st == "paused" then
+            self:activate("resume")
+        elseif st == "settings" then
+            self:activate("back")
+        end
     end
 end
 
 function Game:activate(id)
     if id == "start" or id == "restart" then
         self:reset()
+        self:emit("start")
         self:setState("playing")
     elseif id == "resume" then
+        self:emit("resume")
         self:setState("playing")
     elseif id == "mainmenu" then
         self:reset()
+        self:emit("menu_back")
         self:setState("menu")
+    elseif id == "settings" then
+        self.settingsReturn = self.state
+        self:emit("menu_confirm")
+        self:setState("settings")
+    elseif id == "back" then
+        local target = self.settingsReturn
+        self:emit("menu_back")
+        self:setState(target)
+        self.menuIndex = 2 -- "Einstellungen" in both menus
+    elseif id == "mute" then
+        self.settings.mute = not self.settings.mute
+        self:emit("settings")
+        self:emit("menu_confirm")
+    elseif id == "master" or id == "music" or id == "sfx" then
+        self:emit("menu_move")
     elseif id == "quit" then
         self.quitRequested = true
     end
 end
 
--- hit: result of UI.hitTest ({kind = "menu"|"choice"|"pause", index = n})
+-- Sliders: delta in [-1, 1]; toggles flip on any delta.
+function Game:adjustSetting(item, delta)
+    if item.kind == "slider" then
+        self:setSetting(item.id, self.settings[item.id] + delta)
+    elseif item.kind == "toggle" then
+        self:activate(item.id)
+    end
+end
+
+function Game:setSetting(id, value)
+    value = math.floor(math.max(0, math.min(1, value)) * 20 + 0.5) / 20 -- 5 % steps
+    if self.settings[id] == value then return end
+    self.settings[id] = value
+    self:emit("settings")
+    self:emit("menu_move")
+end
+
+-- hit: result of UI.hitTest ({kind = "menu"|"choice"|"pause"|"setting", index = n, frac = 0..1})
 function Game:pointerSelect(hit)
     if hit.kind == "pause" then
-        if self.state == "playing" then self:setState("paused") end
+        if self.state == "playing" then self:action("pause") end
     elseif hit.kind == "choice" then
         self:chooseUpgrade(hit.index)
-    elseif hit.kind == "menu" then
+    elseif hit.kind == "menu" or hit.kind == "setting" then
         local items = self:menuItems()
-        if items and items[hit.index] then
-            self.menuIndex = hit.index
-            self:activate(items[hit.index].id)
+        local item = items and items[hit.index]
+        if not item then return end
+        self.menuIndex = hit.index
+        if item.kind == "slider" then
+            if hit.frac then self:setSetting(item.id, hit.frac) end
+        else
+            self:activate(item.id)
         end
     end
 end
 
-function Game:pointerHover(hit)
-    if hit.kind == "choice" then
-        self.choiceIndex = hit.index
-    elseif hit.kind == "menu" then
+-- Mouse/finger drag on a settings slider.
+function Game:pointerDrag(hit)
+    if hit.kind ~= "setting" or not hit.frac then return end
+    local item = self:menuItems()[hit.index]
+    if item and item.kind == "slider" then
         self.menuIndex = hit.index
+        self:setSetting(item.id, hit.frac)
+    end
+end
+
+function Game:pointerHover(hit)
+    if hit.kind == "choice" and self.choiceIndex ~= hit.index then
+        self.choiceIndex = hit.index
+        self:emit("menu_move")
+    elseif (hit.kind == "menu" or hit.kind == "setting") and self.menuIndex ~= hit.index then
+        self.menuIndex = hit.index
+        self:emit("menu_move")
     end
 end
 
 function Game:onFocusLost()
-    if self.state == "playing" then self:setState("paused") end
+    if self.state == "playing" then self:action("pause") end
 end
 
 return Game

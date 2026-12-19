@@ -17,6 +17,4 @@ function love.conf(t)
     -- Unused modules stay disabled (faster start, fewer mobile permissions).
     t.modules.physics = false
     t.modules.video = false
-    t.modules.audio = false
-    t.modules.sound = false
 end

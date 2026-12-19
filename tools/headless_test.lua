@@ -45,6 +45,45 @@ graphics.push = function() pushDepth = pushDepth + 1 end
 graphics.pop = function() pushDepth = pushDepth - 1; assert(pushDepth >= 0, "unbalanced pop") end
 
 local clock = 0
+
+-- Audio stubs: sources "play" for their real duration on the simulated clock.
+local files = {}
+local audioStats = { plays = {}, maxVoices = 0, maxMusicVolume = 0, masterVolume = 1 }
+local function newSoundData(n, sr)
+    local sd = { n = n, sr = sr }
+    function sd:setSample(i, v)
+        assert(i >= 0 and i < n, "sample index out of range")
+        num(v, "sample")
+        assert(v >= -1 and v <= 1, "sample out of range: " .. v)
+    end
+    function sd:getDuration() return n / sr end
+    return sd
+end
+local liveSources = {}
+local function newSource(data)
+    local src = { data = data, playing = false, volume = 1, pitch = 1, looping = false, started = 0 }
+    function src:play()
+        self.playing, self.started = true, clock
+        local key = self.looping and "music" or "sfx"
+        audioStats.plays[key] = (audioStats.plays[key] or 0) + 1
+    end
+    function src:stop() self.playing = false end
+    function src:isPlaying()
+        if self.playing and not self.looping and clock - self.started > self.data:getDuration() / self.pitch then
+            self.playing = false
+        end
+        return self.playing
+    end
+    function src:setVolume(v) num(v, "volume"); assert(v >= 0 and v <= 1, "volume out of range " .. v); self.volume = v end
+    function src:setPitch(p) num(p, "pitch"); assert(p > 0.25 and p < 4, "pitch " .. p); self.pitch = p end
+    function src:setLooping(l) self.looping = l end
+    function src:seek() end
+    function src:setFilter() return true end
+    function src:clone() local c = newSource(self.data); c.name = self.name; return c end
+    liveSources[#liveSources + 1] = src
+    return src
+end
+
 love = {
     graphics = graphics,
     math = { random = math.random },
@@ -54,14 +93,37 @@ love = {
     system = { getOS = function() return "Linux" end },
     window = { getFullscreen = function() return false end, setFullscreen = function() end },
     event = { quit = function() end },
+    mouse = { isDown = function() return false end },
+    sound = { newSoundData = newSoundData },
+    audio = {
+        newSource = newSource,
+        play = function(list) for _, src in ipairs(list) do src:play() end end,
+        setVolume = function(v) num(v, "master"); audioStats.masterVolume = v end,
+    },
+    filesystem = {
+        getInfo = function(f) return files[f] and {} or nil end,
+        write = function(f, data) files[f] = data; return true end,
+        lines = function(f) return files[f]:gmatch("[^\n]+") end,
+    },
 }
 
 local runs, seed = tonumber(arg[1]) or 5, tonumber(arg[2]) or os.time()
 math.randomseed(seed)
 
+local t0 = os.clock()
 require("main")
 love.load()
-local Game = require("src.game")
+print(string.format("load incl. inline music render: %.1fs cpu", os.clock() - t0))
+local Audio = require("src.audio.manager")
+assert(Audio.isMusicReady(), "music not ready after inline render")
+-- count requested effects per name (Audio.event calls Audio.play through the table)
+audioStats.requested = {}
+local origPlay = Audio.play
+Audio.play = function(name, opts)
+    audioStats.requested[name] = (audioStats.requested[name] or 0) + 1
+    return origPlay(name, opts)
+end
+
 local Input = require("src.input")
 local UI = require("src.ui")
 
@@ -101,13 +163,63 @@ end
 
 local seen, results = {}, {}
 local dt = 1 / 60
+local musicSources = {}
 local function frame()
     clock = clock + dt
     love.update(dt)
     if not os.getenv("NODRAW") or clock % 1 < dt then love.draw() end
     assert(pushDepth == 0, "push/pop imbalance")
     seen[game.state] = true
+    local voices = 0
+    for _, src in ipairs(liveSources) do
+        if src.looping then
+            if src:isPlaying() and src.volume > audioStats.maxMusicVolume then audioStats.maxMusicVolume = src.volume end
+        elseif src:isPlaying() then
+            voices = voices + 1
+        end
+    end
+    if voices > audioStats.maxVoices then audioStats.maxVoices = voices end
 end
+local function musicPlaying()
+    local n = 0
+    for _, src in ipairs(liveSources) do
+        if src.looping and src:isPlaying() and src.volume > 0 then n = n + 1 end
+    end
+    return n
+end
+
+-- Menu music fades in
+for _ = 1, 120 do frame() end
+assert(musicPlaying() == 1, "menu music should play (1 stem), got " .. musicPlaying())
+
+-- Settings: open, change sliders by key and click, toggle mute, persist
+love.keypressed("down", "down"); love.keypressed("return", "return")
+assert(game.state == "settings", "settings not opened")
+frame()
+love.keypressed("left", "left"); love.keypressed("left", "left")
+assert(math.abs(game.settings.master - 0.6) < 1e-9, "master slider " .. game.settings.master)
+local UIm = require("src.ui")
+local hitMusic
+for y = 0, H, 2 do
+    local h = UIm.hitTest(game, game.viewW / 2 + 180, y)
+    if h and h.kind == "setting" and h.index == 2 and h.frac then hitMusic = h; break end
+end
+assert(hitMusic, "music slider not hit-testable")
+game:pointerSelect(hitMusic)
+assert(game.settings.music == math.floor(hitMusic.frac * 20 + 0.5) / 20, "music slider click")
+love.keypressed("down", "down"); love.keypressed("down", "down")
+assert(game.menuIndex == 4, "expected mute row")
+love.keypressed("return", "return")
+frame()
+assert(game.settings.mute == true and audioStats.masterVolume == 0, "mute not applied")
+love.keypressed("return", "return"); frame()
+assert(game.settings.mute == false and math.abs(audioStats.masterVolume - 0.6) < 1e-9, "unmute")
+assert(files["settings.txt"] and files["settings.txt"]:find("master=0.6"), "settings not saved")
+local reloaded = require("src.settings").load(require("src.config").audio.settingsDefaults)
+assert(math.abs(reloaded.master - 0.6) < 1e-9 and reloaded.mute == false, "settings reload")
+love.keypressed("escape", "escape")
+assert(game.state == "menu" and game.menuIndex == 2, "settings back")
+love.keypressed("up", "up")
 
 -- Menu navigation and pointer test
 love.keypressed("down", "down"); love.keypressed("up", "up")
@@ -137,6 +249,10 @@ for run = 1, runs do
             paused = true
             love.keypressed("escape", "escape"); frame()
             assert(game.state == "paused")
+            love.keypressed("down", "down"); love.keypressed("return", "return"); frame()
+            assert(game.state == "settings" and game.settingsReturn == "paused")
+            love.keypressed("escape", "escape"); frame()
+            assert(game.state == "paused")
             love.keypressed("escape", "escape")
             assert(game.state == "playing")
         end
@@ -145,11 +261,23 @@ for run = 1, runs do
         end
         assert(frames < 60 * 700, "run did not end")
     end
-    for _ = 1, 30 do frame() end -- animate end screen
+    for _ = 1, 150 do frame() end -- animate end screen, music fades out
+    assert(musicPlaying() == 0, "music should stop after the run ends")
     local p = game.player
     results[#results + 1] = string.format("run %d: %-8s time %6.1fs  level %2d  kills %5d  dmg %.1f cd %.3f n %d",
         run, game.state, game.time, p.level, game.kills, p.stats.damage, p.stats.cooldown, p.stats.projectileCount)
 end
+
+-- Forced game over: stinger plays, music stops, restart brings the game music back
+game:activate("restart"); for _ = 1, 90 do frame() end
+assert(musicPlaying() == 2, "early game: base + drive audible, got " .. musicPlaying())
+game.player.hp = 0.0001; game.player.invuln = 0
+game.player:takeDamage(1); frame()
+assert(game.state == "gameover" and (audioStats.requested.gameover or 0) >= 1, "gameover stinger")
+for _ = 1, 150 do frame() end
+assert(musicPlaying() == 0, "music should stop after game over")
+love.keypressed("return", "return"); for _ = 1, 60 do frame() end
+assert(game.state == "playing" and musicPlaying() == 2, "music after restart")
 
 -- Level-up with a narrow screen and touch selection
 game:activate("restart"); W, H = 720, 1280; love.resize(W, H)
@@ -161,9 +289,17 @@ love.touchpressed(1, (game.viewW / 2) * (H / 720), (game.viewH / 2 + 40) * (H / 
 assert(game.pendingLevels == before - 1, "touch on card failed")
 W, H = 1280, 720; love.resize(W, H)
 
-game:activate("mainmenu"); frame(); love.keypressed("down", "down"); love.keypressed("return", "return")
+game:activate("mainmenu"); frame(); love.keypressed("down", "down"); love.keypressed("down", "down")
+love.keypressed("return", "return")
 assert(game.quitRequested, "quit not requested")
 
+local names = {}
+for k, v in pairs(audioStats.requested) do names[#names + 1] = k .. "=" .. v end
+table.sort(names)
+print("requested effects: " .. table.concat(names, " "))
+print(string.format("started sources: sfx %d, music %d", audioStats.plays.sfx or 0, audioStats.plays.music or 0))
+print(string.format("max effect voices %d (cap %d), max music stem volume %.2f",
+    audioStats.maxVoices, require("src.config").audio.maxVoices, audioStats.maxMusicVolume))
 print("seed " .. seed)
 for _, line in ipairs(results) do print(line) end
 local states = {}

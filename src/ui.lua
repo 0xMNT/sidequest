@@ -62,7 +62,7 @@ local function menuRects(game)
     local items = game:menuItems()
     if not items then return {} end
     local w, h, gap = 300, 52, 14
-    local top = game.state == "menu" and game.viewH * 0.52 or game.viewH * 0.55
+    local top = game.viewH * (game.state == "menu" and 0.52 or game.state == "paused" and 0.45 or 0.55)
     local rects = {}
     for i = 1, #items do
         rects[i] = { x = game.viewW / 2 - w / 2, y = top + (i - 1) * (h + gap), w = w, h = h }
@@ -86,6 +86,24 @@ local function cardRects(game)
     return rects
 end
 
+-- Settings rows: label on the left, slider/value on the right.
+local SLIDER_W = 260
+
+local function settingsRects(game)
+    local items = game:menuItems()
+    local w, h, gap = 560, 50, 12
+    local top = game.viewH * 0.3
+    local rects = {}
+    for i = 1, #items do
+        local r = { x = game.viewW / 2 - w / 2, y = top + (i - 1) * (h + gap), w = w, h = h }
+        if items[i].kind == "slider" then
+            r.slider = { x = r.x + w - SLIDER_W - 70, y = r.y + h / 2 - 5, w = SLIDER_W, h = 10 }
+        end
+        rects[i] = r
+    end
+    return rects
+end
+
 local function pauseButtonRect(game)
     return { x = game.viewW - 58, y = 18, w = 40, h = 40 }
 end
@@ -98,6 +116,15 @@ function UI.hitTest(game, x, y)
     elseif st == "levelup" then
         for i, r in ipairs(cardRects(game)) do
             if inside(r, x, y) then return { kind = "choice", index = i } end
+        end
+    elseif st == "settings" then
+        for i, r in ipairs(settingsRects(game)) do
+            if inside(r, x, y) then
+                local frac
+                local sl = r.slider
+                if sl and x >= sl.x - 20 then frac = math.max(0, math.min(1, (x - sl.x) / sl.w)) end
+                return { kind = "setting", index = i, frac = frac }
+            end
         end
     else
         for i, r in ipairs(menuRects(game)) do
@@ -274,6 +301,43 @@ local function drawLevelUp(game)
     centered("small", "1–3 · Pfeiltasten + Enter · Klick / Tippen · Steuerkreuz + A", h - 40, w)
 end
 
+local function drawSettings(game)
+    local w, h = game.viewW, game.viewH
+    local items = game:menuItems()
+    local values = game.settings
+    glowText("large", "EINSTELLUNGEN", h * 0.13, w, colors.player)
+
+    for i, r in ipairs(settingsRects(game)) do
+        local item = items[i]
+        local selected = i == game.menuIndex
+        panel(r, selected)
+        local ty = r.y + (r.h - UI.textHeight("normal")) / 2
+        lg.setColor(selected and colors.text or colors.textDim)
+        if item.kind == "button" then
+            UI.text("normal", item.label, r.x, ty, "center", r.w)
+        else
+            UI.text("normal", item.label, r.x + 20, ty)
+        end
+
+        if item.kind == "slider" then
+            local sl, v = r.slider, values[item.id]
+            local muted = values.mute
+            bar(sl.x, sl.y, sl.w, sl.h, v, muted and colors.textDim or colors.player)
+            lg.setColor(colors.text)
+            lg.circle("fill", sl.x + sl.w * v, sl.y + sl.h / 2, selected and 9 or 7)
+            UI.text("normal", string.format("%d %%", math.floor(v * 100 + 0.5)), sl.x + sl.w + 10, ty, "right", 58)
+        elseif item.kind == "toggle" then
+            local on = values[item.id]
+            lg.setColor(on and colors.hp or colors.textDim)
+            UI.text("normal", on and "An" or "Aus", r.x, ty, "right", r.w - 20)
+        end
+    end
+
+    lg.setColor(colors.textDim)
+    centered("small", "Hoch/Runter: wählen   ·   Links/Rechts: ändern   ·   Enter: umschalten   ·   Esc: zurück",
+        h - 40, w)
+end
+
 local function drawStats(game, y)
     local p = game.player
     lg.setColor(colors.text)
@@ -294,6 +358,10 @@ function UI.draw(game, input)
     if st == "menu" then
         drawMainMenu(game)
         return
+    elseif st == "settings" and game.settingsReturn == "menu" then
+        dim(game, 0.35)
+        drawSettings(game)
+        return
     end
 
     drawHUD(game)
@@ -311,8 +379,11 @@ function UI.draw(game, input)
         drawLevelUp(game)
     elseif st == "paused" then
         dim(game, 0.6)
-        glowText("title", "PAUSE", game.viewH * 0.25, game.viewW, colors.player)
+        glowText("title", "PAUSE", game.viewH * 0.16, game.viewW, colors.player)
         drawMenu(game)
+    elseif st == "settings" then
+        dim(game, 0.6)
+        drawSettings(game)
     elseif st == "gameover" then
         drawEnd(game, "GAME OVER", colors.hp)
     elseif st == "victory" then

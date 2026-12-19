@@ -44,9 +44,10 @@ function Spawner:pickType(t)
     return (next(weights))
 end
 
--- Returns a list of new enemies placed on a circle of `radius` around (cx, cy).
+-- Returns a list of new enemies placed on a circle of `radius` around (cx, cy),
+-- and true if this update spawned a burst (enemy ring).
 function Spawner:update(dt, t, count, cx, cy, radius)
-    local out = {}
+    local out, burst = {}, false
     local hpScale, speedScale = self:scaling(t)
     local cap = cfg.maxEnemies
 
@@ -63,6 +64,7 @@ function Spawner:update(dt, t, count, cx, cy, radius)
     self.burstTimer = self.burstTimer - dt
     if self.burstTimer <= 0 then
         self.burstTimer = cfg.burstEvery
+        burst = true
         local n = cfg.burstSize + floor(t / 60 * cfg.burstGrowthPerMinute)
         local typeId = self:phase(t).burst
         local offset = random() * 2 * pi
@@ -74,7 +76,7 @@ function Spawner:update(dt, t, count, cx, cy, radius)
         end
     end
 
-    return out
+    return out, burst
 end
 
 return Spawner
