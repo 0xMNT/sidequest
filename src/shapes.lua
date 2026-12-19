@@ -5,7 +5,7 @@ local TWO_PI = math.pi * 2
 
 local Shapes = {}
 
-local SIDES = { triangle = 3, diamond = 4, hexagon = 6 }
+local SIDES = { triangle = 3, diamond = 4, pentagon = 5, hexagon = 6, heptagon = 7, octagon = 8, decagon = 10 }
 local scratch = {} -- reused vertex tables, one per side count
 
 local function regular(sides, x, y, r, rot)
@@ -48,7 +48,7 @@ function Shapes.neon(shape, x, y, r, rot, color, alpha, lineWidth)
 end
 
 local ship = {}
-local function shipVerts(x, y, r, a)
+function Shapes.shipVerts(x, y, r, a)
     local ca, sa = cos(a), sin(a)
     local function p(i, lx, ly)
         ship[i] = x + lx * ca - ly * sa
@@ -66,14 +66,14 @@ function Shapes.neonShip(x, y, r, a, color, alpha)
     local cr, cg, cb = color[1], color[2], color[3]
     lg.setBlendMode("add")
     lg.setColor(cr, cg, cb, 0.07 * alpha)
-    lg.polygon("fill", shipVerts(x, y, r * 2.0, a))
+    lg.polygon("fill", Shapes.shipVerts(x, y, r * 2.0, a))
     lg.setColor(cr, cg, cb, 0.12 * alpha)
-    lg.polygon("fill", shipVerts(x, y, r * 1.4, a))
+    lg.polygon("fill", Shapes.shipVerts(x, y, r * 1.4, a))
     lg.setColor(cr, cg, cb, 0.25 * alpha)
-    lg.polygon("fill", shipVerts(x, y, r, a))
+    lg.polygon("fill", Shapes.shipVerts(x, y, r, a))
     lg.setColor(cr, cg, cb, alpha)
     lg.setLineWidth(3)
-    lg.polygon("line", shipVerts(x, y, r, a))
+    lg.polygon("line", Shapes.shipVerts(x, y, r, a))
     lg.setColor(1, 1, 1, 0.9 * alpha)
     lg.circle("fill", x - cos(a) * r * 0.2, y - sin(a) * r * 0.2, 2.5)
     lg.setBlendMode("alpha")

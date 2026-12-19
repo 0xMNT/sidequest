@@ -4,8 +4,14 @@ local Game = require("src.game")
 local Input = require("src.input")
 local Render = require("src.render")
 local UI = require("src.ui")
+local Audio = require("src.audio.manager")
+local Settings = require("src.settings")
+local FX = require("src.fx")
+local Post = require("src.post")
+local Menu = require("src.menu")
 
 local game
+local settings
 local scale = 1 -- real pixels per virtual unit
 
 local function updateScale()
@@ -13,24 +19,31 @@ local function updateScale()
     scale = h / config.virtualHeight
     game:setView(w / scale, config.virtualHeight)
     UI.resize(scale)
+    Post.resize(w, h)
 end
 
 local function toVirtual(x, y)
     return x / scale, y / scale
 end
 
-local function pointerPressed(x, y)
+local function pointerPressed(x, y, alt)
     local hit = UI.hitTest(game, x, y)
-    if hit then game:pointerSelect(hit) end
+    if hit then game:pointerSelect(hit, alt) end
     return hit ~= nil
 end
 
 function love.load()
     love.graphics.setDefaultFilter("linear", "linear")
     love.graphics.setLineStyle("smooth")
-    local os = love.system.getOS()
-    game = Game.new({ canQuit = os ~= "iOS" and os ~= "Web" })
+    local platform = love.system.getOS()
+    settings = Settings.load(config.settingsDefaults)
+    game = Game.new({ canQuit = platform ~= "iOS" and platform ~= "Web", settings = settings })
+    FX.setSettings(settings)
+    Post.init()
+    Menu.load()
     updateScale()
+    Audio.load(settings)
+    if os.getenv("NEON_SHOTS") then require("tools.shots")(function() return game end) end
 end
 
 function love.resize()
@@ -40,16 +53,49 @@ end
 function love.update(dt)
     local mx, my = Input.getMove()
     game:update(dt, mx, my)
+
+    -- Presentation reacts to gameplay events; the logic never calls audio directly.
+    local settingsChanged = false
+    for _, ev in ipairs(game.events) do
+        if ev.name == "settings" then
+            settingsChanged = true
+        else
+            Audio.event(ev.name, ev.arg)
+            FX.event(ev.name, ev.arg)
+            UI.event(ev.name, ev.arg)
+            Menu.event(ev.name, game)
+        end
+    end
+    game.events = {}
+    if settingsChanged then
+        Audio.applySettings(settings)
+        Settings.save(settings)
+    end
+    Audio.update(dt, game)
+    FX.update(dt, game)
+    UI.update(dt, game)
+    Menu.update(dt, game, settings)
     if game.state ~= "playing" then Input.clearTouch() end
     if game.quitRequested then love.event.quit() end
 end
 
 function love.draw()
-    love.graphics.push()
-    love.graphics.scale(scale)
-    Render.draw(game)
+    local lg = love.graphics
+    Post.begin(settings)
+    if not Menu.covering() then
+        Post.background(game, FX, scale, settings)
+        lg.push()
+        lg.scale(scale)
+        Render.draw(game, FX, settings)
+        lg.pop()
+    end
+    Menu.drawScene(game, scale, settings) -- menu backdrop and motif (also fades out into the game)
+    Post.bloomPass(settings) -- glow from the world only, UI stays crisp
+    lg.push()
+    lg.scale(scale)
     UI.draw(game, Input)
-    love.graphics.pop()
+    lg.pop()
+    Post.finish(settings, FX, scale)
 end
 
 function love.keypressed(key, scancode)
@@ -68,14 +114,18 @@ function love.gamepadpressed(_, button)
 end
 
 function love.mousepressed(x, y, button, istouch)
-    if istouch or button ~= 1 then return end -- touches are handled in touchpressed
-    pointerPressed(toVirtual(x, y))
+    if istouch or (button ~= 1 and button ~= 2) then return end -- touches are handled in touchpressed
+    local vx, vy = toVirtual(x, y)
+    pointerPressed(vx, vy, button == 2) -- right click: lock offers
 end
 
 function love.mousemoved(x, y, _, _, istouch)
     if istouch then return end
     local hit = UI.hitTest(game, toVirtual(x, y))
-    if hit then game:pointerHover(hit) end
+    if hit then
+        if love.mouse.isDown(1) then game:pointerDrag(hit) end
+        game:pointerHover(hit)
+    end
 end
 
 function love.touchpressed(id, x, y)
@@ -86,7 +136,12 @@ function love.touchpressed(id, x, y)
 end
 
 function love.touchmoved(id, x, y)
-    Input.touchMoved(id, toVirtual(x, y))
+    local vx, vy = toVirtual(x, y)
+    if game.state == "settings" then
+        local hit = UI.hitTest(game, vx, vy)
+        if hit then game:pointerDrag(hit) end
+    end
+    Input.touchMoved(id, vx, vy)
 end
 
 function love.touchreleased(id)

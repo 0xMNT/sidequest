@@ -1,25 +1,26 @@
--- Projectile entity.
+-- Projectile entity (frost shots and ice shards).
 local cos, sin = math.cos, math.sin
 
 local Projectile = {}
 Projectile.__index = Projectile
 
--- stats: the player's stats table (damage, range, projectileSpeed, ...)
-function Projectile.new(x, y, angle, stats)
-    local speed = stats.projectileSpeed
-    return setmetatable({
+-- o: speed, damage, radius, range or life, pierce, knockback, plus behavior fields
+function Projectile.new(x, y, angle, o)
+    local p = setmetatable({
         x = x, y = y,
-        vx = cos(angle) * speed, vy = sin(angle) * speed,
+        vx = cos(angle) * o.speed, vy = sin(angle) * o.speed,
         angle = angle,
-        speed = speed,
-        damage = stats.damage,
-        radius = stats.projectileRadius,
-        pierce = stats.pierce,
-        knockback = stats.knockback,
-        life = stats.range / speed * 1.15,
+        speed = o.speed,
+        damage = o.damage,
+        radius = o.radius or 4,
+        pierce = o.pierce or 0,
+        knockback = o.knockback or 60,
+        life = o.life or (o.range / o.speed),
         hits = {}, -- enemies already hit (for pierce)
         dead = false,
     }, Projectile)
+    p.kind, p.s, p.child = o.kind, o.s, o.child
+    return p
 end
 
 function Projectile:update(dt)
