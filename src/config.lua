@@ -6,19 +6,29 @@ config.title = "NEON SURVIVOR"
 config.virtualHeight = 720 -- logical height; logical width follows the aspect ratio
 config.winTime = 600       -- seconds to survive (10 minutes)
 
+-- Palette: deep indigo night, cyan player, warm enemies, lime XP, gold reward.
 config.colors = {
-    background = { 0.02, 0.02, 0.06 },
-    grid       = { 0.30, 0.40, 0.75, 0.10 },
-    gridMajor  = { 0.35, 0.45, 0.85, 0.18 },
-    player     = { 0.20, 1.00, 1.00 },
+    background = { 0.03, 0.025, 0.08 },
+    player     = { 0.25, 0.95, 1.00 },
     projectile = { 0.80, 1.00, 1.00 },
-    xp         = { 0.35, 1.00, 0.50 },
-    hp         = { 1.00, 0.25, 0.42 },
-    text       = { 0.90, 0.95, 1.00 },
-    textDim    = { 0.55, 0.62, 0.78 },
-    accent     = { 1.00, 0.85, 0.25 },
+    xp         = { 0.45, 1.00, 0.55 },
+    hp         = { 1.00, 0.28, 0.45 },
+    text       = { 0.93, 0.95, 1.00 },
+    textDim    = { 0.52, 0.56, 0.76 },
+    accent     = { 1.00, 0.80, 0.30 },
+    magenta    = { 1.00, 0.32, 0.82 },
     damage     = { 1.00, 1.00, 1.00 },
-    panel      = { 0.05, 0.06, 0.13, 0.94 },
+    panel      = { 0.06, 0.05, 0.13, 0.94 },
+    panelEdge  = { 0.32, 0.30, 0.58 },
+}
+
+-- Upgrade card rarity: purely visual classification (does not change odds or values).
+-- "legendary" is shown when a pick reaches an upgrade's final stage.
+config.rarity = {
+    common    = { label = "Gewöhnlich", color = { 0.58, 0.70, 0.98 } },
+    rare      = { label = "Selten",     color = { 0.25, 0.92, 1.00 } },
+    epic      = { label = "Episch",     color = { 1.00, 0.36, 0.86 } },
+    legendary = { label = "Legendär",   color = { 1.00, 0.80, 0.30 } },
 }
 
 config.player = {
@@ -46,15 +56,15 @@ config.weapon = {
 
 config.enemies = {
     grunt = {
-        label = "Normal", shape = "circle", color = { 1.00, 0.27, 0.33 },
+        label = "Normal", shape = "circle", color = { 1.00, 0.30, 0.42 },
         radius = 13, hp = 15, speed = 95, damage = 10, xp = 1, mass = 1.0, spin = 0,
     },
     runner = {
-        label = "Schnell", shape = "triangle", color = { 1.00, 0.58, 0.12 },
+        label = "Schnell", shape = "triangle", color = { 1.00, 0.62, 0.20 },
         radius = 11, hp = 7, speed = 205, damage = 6, xp = 1, mass = 0.6, faceTarget = true,
     },
     tank = {
-        label = "Zäh", shape = "hexagon", color = { 0.72, 0.32, 1.00 },
+        label = "Zäh", shape = "hexagon", color = { 0.66, 0.40, 1.00 },
         radius = 24, hp = 90, speed = 55, damage = 20, xp = 6, mass = 3.5, spin = 0.6,
     },
 }
@@ -87,27 +97,42 @@ config.xp = {
     magnetAccel = 1600,
 }
 
+-- Visual effects (presentation only).
 config.effects = {
-    maxParticles = 700,
-    maxTexts = 120,
-    textLife = 0.7,
-    shakeOnHurt = 7,
+    maxParticles = 900,  -- scaled by the "particles" setting
+    maxTexts = 60,
+    textLife = 0.75,
+    maxShake = 11,       -- pixels at full trauma, scaled by the "shake" setting
+    traumaDecay = 1.6,
+}
+
+config.video = {
+    bloomThreshold = 0.5, -- brightness where glow starts
+    bloomStrength = 1.15, -- at bloom setting 100 %
+    bloomDownscale = 4,   -- bloom canvases are 1/4 resolution (cheap on mobile)
+    scanlineSpacing = 3,  -- screen pixels per scanline at 720p
+}
+
+-- Defaults of all persistent settings (0..1 or boolean).
+config.settingsDefaults = {
+    master = 0.8, music = 0.6, sfx = 0.8, mute = false,
+    crt = 0.6, bloom = 0.7, shake = 1.0, particles = 1.0,
 }
 
 -- Upgrades: stat + mult/add operate on player.stats. Optional maxLevel and heal.
 config.upgrades = {
     { id = "damage",    name = "Mehr Schaden",           desc = "+25 % Schaden pro Projektil",
-      stat = "damage", mult = 1.25 },
+      stat = "damage", mult = 1.25, rarity = "rare" },
     { id = "firerate",  name = "Höhere Angriffsfrequenz", desc = "+18 % Schüsse pro Sekunde",
-      stat = "cooldown", mult = 1 / 1.18, maxLevel = 8 },
+      stat = "cooldown", mult = 1 / 1.18, maxLevel = 8, rarity = "rare" },
     { id = "speed",     name = "Mehr Tempo",             desc = "+12 % Bewegungsgeschwindigkeit",
-      stat = "speed", mult = 1.12, maxLevel = 5 },
+      stat = "speed", mult = 1.12, maxLevel = 5, rarity = "common" },
     { id = "multishot", name = "Zusätzliches Projektil", desc = "+1 Projektil pro Salve",
-      stat = "projectileCount", add = 1, maxLevel = 6 },
+      stat = "projectileCount", add = 1, maxLevel = 6, rarity = "epic" },
     { id = "range",     name = "Größere Reichweite",     desc = "+20 % Angriffsreichweite",
-      stat = "range", mult = 1.2, maxLevel = 5 },
+      stat = "range", mult = 1.2, maxLevel = 5, rarity = "common" },
     { id = "maxhp",     name = "Mehr Lebenspunkte",      desc = "+25 max. LP, heilt 25 LP",
-      stat = "maxHp", add = 25, heal = 25 },
+      stat = "maxHp", add = 25, heal = 25, rarity = "common" },
 }
 
 -- Audio: playback configuration. Sound design lives in src/audio/sfx.lua,
@@ -117,7 +142,6 @@ config.audio = {
     musicSampleRate = 44100, -- music stems; 22050 halves render time and memory on weak devices
     maxVoices = 16,          -- simultaneous effects; priority >= 4 may exceed it
     densityDecay = 6,        -- sounds repeated in quick succession get quieter (1/sqrt(1 + density/2))
-    settingsDefaults = { master = 0.8, music = 0.6, sfx = 0.8, mute = false },
 
     -- volume: base gain; pitchVar: random +- pitch; pool: max sources;
     -- minInterval: seconds between two starts; priority: 1 (filler) .. 5 (UI/stingers)

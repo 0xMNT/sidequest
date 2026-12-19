@@ -9,8 +9,6 @@ local Upgrades = require("src.upgrades")
 local atan2 = math.atan2 or math.atan
 local sqrt, cos, sin, min, max, floor, pi = math.sqrt, math.cos, math.sin, math.min, math.max, math.floor, math.pi
 local random = love.math.random
-local colors = config.colors
-local fx = config.effects
 
 local Game = {}
 Game.__index = Game
@@ -24,6 +22,10 @@ local MENUS = {
                  { id = "music", label = "Musik", kind = "slider" },
                  { id = "sfx", label = "Soundeffekte", kind = "slider" },
                  { id = "mute", label = "Stumm", kind = "toggle" },
+                 { id = "crt", label = "CRT-Effekte", kind = "slider", group = "video" },
+                 { id = "bloom", label = "Bloom", kind = "slider", group = "video" },
+                 { id = "shake", label = "Screen Shake", kind = "slider", group = "video" },
+                 { id = "particles", label = "Partikel", kind = "slider", group = "video" },
                  { id = "back", label = "Zurück", kind = "button" } },
     gameover = { { id = "restart", label = "Nochmal" }, { id = "mainmenu", label = "Hauptmenü" } },
 }
@@ -60,11 +62,9 @@ end
 function Game:reset()
     self.player = Player.new(0, 0)
     self.enemies, self.projectiles, self.gems = {}, {}, {}
-    self.particles, self.texts = {}, {}
     self.spawner = Spawner.new()
     self.time = 0
     self.kills = 0
-    self.shake = 0
     self.camX, self.camY = 0, 0
     self.choices = nil
     self.choiceIndex = 1
@@ -107,18 +107,14 @@ function Game:update(dt, moveX, moveY)
         self.camX = self.menuTime * 35
         self.camY = sin(self.menuTime * 0.25) * 80
         return
-    elseif st == "gameover" or st == "victory" then
-        self:updateEffects(dt)
-        return
     elseif st ~= "playing" then
-        return -- paused / levelup freeze the world
+        return -- paused / levelup / end screens freeze the world
     end
 
     self.time = self.time + dt
     if self.time >= config.winTime then
         self.time = config.winTime
-        self:ring(self.player.x, self.player.y, colors.xp, 400, 1.2)
-        self:emit("victory")
+        self:emit("victory", { x = self.player.x, y = self.player.y })
         self:setState("victory")
         return
     end
@@ -135,18 +131,13 @@ function Game:update(dt, moveX, moveY)
     self:updateWeapon()
     self:updateProjectiles(dt)
     self:updateGems(dt)
-    self:updateEffects(dt)
-    self.shake = max(0, self.shake - dt * 30)
 
     compact(self.enemies)
     compact(self.projectiles)
     compact(self.gems)
 
     if p.hp <= 0 then
-        self:burst(p.x, p.y, colors.player, 50, 380, 3, 1.0)
-        self:ring(p.x, p.y, colors.player, 160, 0.8)
-        self.shake = 14
-        self:emit("gameover")
+        self:emit("gameover", { x = p.x, y = p.y, angle = p.angle, radius = p.radius })
         self:setState("gameover")
         return
     end
@@ -204,10 +195,7 @@ end
 
 function Game:onPlayerHurt(amount)
     local p = self.player
-    self.shake = fx.shakeOnHurt
-    self:emit("hurt")
-    self:floatText(p.x, p.y - 24, "-" .. amount, colors.hp)
-    self:burst(p.x, p.y, colors.hp, 14, 220, 2, 0.4)
+    self:emit("hurt", { x = p.x, y = p.y, amount = amount, hp = p.hp, maxHp = p.stats.maxHp })
 end
 
 function Game:updateWeapon()
@@ -231,8 +219,7 @@ function Game:updateWeapon()
             Projectile.new(p.x + cos(a) * p.radius, p.y + sin(a) * p.radius, a, s)
     end
     p.fireTimer = s.cooldown
-    self:emit("shoot", n)
-    self:burst(p.x + cos(angle) * p.radius, p.y + sin(angle) * p.radius, colors.projectile, 3, 120, 1.5, 0.15)
+    self:emit("shoot", { x = p.x + cos(angle) * p.radius, y = p.y + sin(angle) * p.radius, angle = angle, count = n })
 end
 
 function Game:updateProjectiles(dt)
@@ -262,18 +249,16 @@ end
 function Game:damageEnemy(e, baseDamage, nx, ny, knockback)
     local dmg = max(1, floor(baseDamage * (0.85 + random() * 0.3) + 0.5))
     local killed = e:hit(dmg, nx, ny, knockback)
-    if not killed then self:emit("hit", e.typeId) end
-    self:floatText(e.x, e.y - e.radius, dmg, colors.damage)
-    self:burst(e.x - nx * e.radius, e.y - ny * e.radius, e.def.color, 4, 160, 1.5, 0.25)
+    -- presentation payload: position, direction, damage roll (0.85..1.15 of base)
+    local info = { enemy = e, type = e.typeId, x = e.x, y = e.y, nx = nx, ny = ny, radius = e.radius,
+                   rot = e.rot, dmg = dmg, roll = dmg / baseDamage }
+    self:emit(killed and "kill" or "hit", info)
 
     if killed then
-        self:emit("kill", e.typeId)
         e.dead = true
         self.kills = self.kills + 1
         self.gems[#self.gems + 1] = { x = e.x, y = e.y, value = e.xp, speed = 0, magnet = false,
                                       phase = random() * pi * 2, dead = false }
-        self:burst(e.x, e.y, e.def.color, 10 + floor(e.radius / 2), 260, 2.5, 0.6)
-        self:ring(e.x, e.y, e.def.color, e.radius * 2.6, 0.35)
     end
 end
 
@@ -297,8 +282,7 @@ function Game:updateGems(dt)
         if d < p.radius + 6 then
             g.dead = true
             p.xp = p.xp + g.value
-            self:emit("pickup")
-            self:burst(p.x, p.y, colors.xp, 3, 90, 1.5, 0.25)
+            self:emit("pickup", { x = p.x, y = p.y, value = g.value })
         end
     end
 end
@@ -314,8 +298,7 @@ function Game:checkLevelUp()
         need = self:xpToNext(p.level)
     end
     if self.pendingLevels > 0 then
-        self:ring(p.x, p.y, colors.accent, 220, 0.6)
-        self:emit("levelup")
+        self:emit("levelup", { x = p.x, y = p.y, level = p.level })
         self:openLevelUp()
     end
 end
@@ -331,7 +314,7 @@ function Game:chooseUpgrade(index)
     if not u then return end
     local p = self.player
     Upgrades.apply(p, u)
-    self:emit("upgrade")
+    self:emit("upgrade", { id = u.id, x = p.x, y = p.y })
     self.pendingLevels = self.pendingLevels - 1
     if self.pendingLevels > 0 then
         self:openLevelUp()
@@ -340,55 +323,6 @@ function Game:chooseUpgrade(index)
         p.invuln = max(p.invuln, 0.4) -- short grace period after the pause
         self:setState("playing")
     end
-end
-
----------------------------------------------------------------- effects
-
-function Game:addParticle(p)
-    if #self.particles < fx.maxParticles then self.particles[#self.particles + 1] = p end
-end
-
-function Game:burst(x, y, color, count, speed, size, life)
-    for _ = 1, count do
-        local a = random() * 2 * pi
-        local s = speed * (0.3 + random() * 0.7)
-        local l = life * (0.5 + random() * 0.5)
-        self:addParticle({ kind = "spark", x = x, y = y, vx = cos(a) * s, vy = sin(a) * s,
-                           life = l, maxLife = l, size = size, color = color, drag = 4 })
-    end
-end
-
-function Game:ring(x, y, color, radius, life)
-    self:addParticle({ kind = "ring", x = x, y = y, vx = 0, vy = 0, radius = radius,
-                       life = life, maxLife = life, color = color, drag = 0 })
-end
-
-function Game:floatText(x, y, text, color)
-    if #self.texts >= fx.maxTexts then return end
-    self.texts[#self.texts + 1] = { x = x + (random() - 0.5) * 12, y = y, vy = -70, text = tostring(text),
-                                    life = fx.textLife, maxLife = fx.textLife, color = color }
-end
-
-function Game:updateEffects(dt)
-    for _, p in ipairs(self.particles) do
-        p.life = p.life - dt
-        if p.life <= 0 then
-            p.dead = true
-        else
-            local d = max(0, 1 - p.drag * dt)
-            p.vx, p.vy = p.vx * d, p.vy * d
-            p.x, p.y = p.x + p.vx * dt, p.y + p.vy * dt
-        end
-    end
-    compact(self.particles)
-
-    for _, t in ipairs(self.texts) do
-        t.life = t.life - dt
-        t.y = t.y + t.vy * dt
-        t.vy = t.vy * max(0, 1 - 3 * dt)
-        if t.life <= 0 then t.dead = true end
-    end
-    compact(self.texts)
 end
 
 ---------------------------------------------------------------- input actions
@@ -468,7 +402,7 @@ function Game:activate(id)
         self.settings.mute = not self.settings.mute
         self:emit("settings")
         self:emit("menu_confirm")
-    elseif id == "master" or id == "music" or id == "sfx" then
+    elseif self.settings[id] ~= nil and type(self.settings[id]) == "number" then
         self:emit("menu_move")
     elseif id == "quit" then
         self.quitRequested = true

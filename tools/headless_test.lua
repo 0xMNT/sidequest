@@ -21,10 +21,40 @@ local function checkNums(name, ...)
     end
 end
 
-local font = { getHeight = function() return 20 end, getWidth = function(_, s) return #s * 10 end }
+local font = { getHeight = function() return 20 end, getWidth = function(_, s) return #s * 10 end,
+               setFilter = function() end }
+local shaderStats = { sends = 0 }
+local function newShader(src)
+    assert(type(src) == "string" and src:find("vec4 effect"), "shader source missing effect()")
+    local sh = {}
+    function sh:hasUniform(name) return src:find("extern%s+%w+%s+" .. name .. "%f[^%w_]") ~= nil end
+    function sh:send(name, v, ...)
+        assert(self:hasUniform(name), "send to unknown uniform " .. name)
+        if type(v) == "table" and not v.isCanvas then
+            for _, x in ipairs(v) do num(x, "uniform " .. name) end
+        elseif type(v) == "number" then
+            num(v, "uniform " .. name)
+        end
+        shaderStats.sends = shaderStats.sends + 1
+    end
+    return sh
+end
+local function newCanvas(w, h)
+    num(w, "canvas w"); num(h, "canvas h")
+    assert(w >= 1 and h >= 1, "canvas size")
+    return { isCanvas = true, getDimensions = function() return w, h end }
+end
 local graphics = setmetatable({
     getDimensions = function() return W, H end,
     newFont = function(size) num(size, "font size"); return font end,
+    newImageFont = function(img, glyphs, spacing)
+        assert(img.isImageData and type(glyphs) == "string", "newImageFont args"); return font
+    end,
+    newShader = newShader,
+    newCanvas = newCanvas,
+    newImage = function(d) assert(d.isImageData); return { isImage = true } end,
+    getSystemLimits = function() return { canvasmsaa = 4 } end,
+    draw = function(obj, x, ...) assert(type(obj) == "table", "draw needs drawable"); checkNums("draw", x or 0, ...) end,
     circle = function(mode, ...) checkNums("circle", ...) end,
     polygon = function(mode, ...) checkNums("polygon", ...) end,
     line = function(...) checkNums("line", ...) end,
@@ -41,7 +71,7 @@ local graphics = setmetatable({
 }, { __index = function() return function() end end })
 
 local pushDepth = 0
-graphics.push = function() pushDepth = pushDepth + 1 end
+graphics.push = function(mode) assert(mode == nil or mode == "all" or mode == "transform"); pushDepth = pushDepth + 1 end
 graphics.pop = function() pushDepth = pushDepth - 1; assert(pushDepth >= 0, "unbalanced pop") end
 
 local clock = 0
@@ -86,13 +116,23 @@ end
 
 love = {
     graphics = graphics,
-    math = { random = math.random },
+    math = { random = math.random, newRandomGenerator = function(seed)
+        local s = seed
+        return { random = function() s = (s * 16807) % 2147483647; return s / 2147483647 end }
+    end },
     timer = { getTime = function() return clock end },
     keyboard = { isDown = function() return false end, isScancodeDown = function() return false end },
     joystick = { getJoysticks = function() return {} end },
     system = { getOS = function() return "Linux" end },
     window = { getFullscreen = function() return false end, setFullscreen = function() end },
     event = { quit = function() end },
+    image = { newImageData = function(w, h)
+        num(w, "imagedata w"); num(h, "imagedata h")
+        return { isImageData = true, setPixel = function(_, x, y, r, g, b, a)
+            assert(x >= 0 and x < w and y >= 0 and y < h, "setPixel out of range " .. x .. "," .. y)
+            checkNums("setPixel", r, g, b, a)
+        end }
+    end },
     mouse = { isDown = function() return false end },
     sound = { newSoundData = newSoundData },
     audio = {
@@ -215,7 +255,7 @@ assert(game.settings.mute == true and audioStats.masterVolume == 0, "mute not ap
 love.keypressed("return", "return"); frame()
 assert(game.settings.mute == false and math.abs(audioStats.masterVolume - 0.6) < 1e-9, "unmute")
 assert(files["settings.txt"] and files["settings.txt"]:find("master=0.6"), "settings not saved")
-local reloaded = require("src.settings").load(require("src.config").audio.settingsDefaults)
+local reloaded = require("src.settings").load(require("src.config").settingsDefaults)
 assert(math.abs(reloaded.master - 0.6) < 1e-9 and reloaded.mute == false, "settings reload")
 love.keypressed("escape", "escape")
 assert(game.state == "menu" and game.menuIndex == 2, "settings back")
@@ -235,7 +275,7 @@ for run = 1, runs do
         frame()
         frames = frames + 1
         if os.getenv("VERBOSE") and frames % 3600 == 0 then
-            io.stderr:write(string.format("  t=%4.0fs lvl %2d enemies %3d particles %3d hp %3d cpu %.1fs\n", game.time, game.player.level, #game.enemies, #game.particles, game.player.hp, os.clock()))
+            io.stderr:write(string.format("  t=%4.0fs lvl %2d enemies %3d particles %3d hp %3d cpu %.1fs\n", game.time, game.player.level, #game.enemies, #require("src.fx").particles, game.player.hp, os.clock()))
         end
         if game.state == "levelup" then
             local prio = { multishot = 6, firerate = 5, damage = 4, maxhp = 3, range = 2, speed = 1 }
@@ -267,6 +307,17 @@ for run = 1, runs do
     results[#results + 1] = string.format("run %d: %-8s time %6.1fs  level %2d  kills %5d  dmg %.1f cd %.3f n %d",
         run, game.state, game.time, p.level, game.kills, p.stats.damage, p.stats.cooldown, p.stats.projectileCount)
 end
+
+-- Graphics options: all effects off (no canvases) and all at maximum must both render
+local saved = {}
+for _, k in ipairs({ "crt", "bloom", "shake", "particles" }) do saved[k] = game.settings[k] end
+game:activate("restart")
+for _, v in ipairs({ 0, 1 }) do
+    for k in pairs(saved) do game.settings[k] = v end
+    for _ = 1, 60 do frame(); love.draw() end
+end
+for k, v in pairs(saved) do game.settings[k] = v end
+assert(shaderStats.sends > 0, "shaders never received uniforms")
 
 -- Forced game over: stinger plays, music stops, restart brings the game music back
 game:activate("restart"); for _ = 1, 90 do frame() end

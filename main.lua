@@ -6,6 +6,8 @@ local Render = require("src.render")
 local UI = require("src.ui")
 local Audio = require("src.audio.manager")
 local Settings = require("src.settings")
+local FX = require("src.fx")
+local Post = require("src.post")
 
 local game
 local settings
@@ -16,6 +18,7 @@ local function updateScale()
     scale = h / config.virtualHeight
     game:setView(w / scale, config.virtualHeight)
     UI.resize(scale)
+    Post.resize(w, h)
 end
 
 local function toVirtual(x, y)
@@ -32,8 +35,10 @@ function love.load()
     love.graphics.setDefaultFilter("linear", "linear")
     love.graphics.setLineStyle("smooth")
     local os = love.system.getOS()
-    settings = Settings.load(config.audio.settingsDefaults)
+    settings = Settings.load(config.settingsDefaults)
     game = Game.new({ canQuit = os ~= "iOS" and os ~= "Web", settings = settings })
+    FX.setSettings(settings)
+    Post.init()
     updateScale()
     Audio.load(settings)
 end
@@ -53,6 +58,8 @@ function love.update(dt)
             settingsChanged = true
         else
             Audio.event(ev.name, ev.arg)
+            FX.event(ev.name, ev.arg)
+            UI.event(ev.name, ev.arg)
         end
     end
     game.events = {}
@@ -61,16 +68,26 @@ function love.update(dt)
         Settings.save(settings)
     end
     Audio.update(dt, game)
+    FX.update(dt, game)
+    UI.update(dt, game)
     if game.state ~= "playing" then Input.clearTouch() end
     if game.quitRequested then love.event.quit() end
 end
 
 function love.draw()
-    love.graphics.push()
-    love.graphics.scale(scale)
-    Render.draw(game)
+    local lg = love.graphics
+    Post.begin(settings)
+    Post.background(game, FX, scale, settings)
+    lg.push()
+    lg.scale(scale)
+    Render.draw(game, FX, settings)
+    lg.pop()
+    Post.bloomPass(settings) -- glow from the world only, UI stays crisp
+    lg.push()
+    lg.scale(scale)
     UI.draw(game, Input)
-    love.graphics.pop()
+    lg.pop()
+    Post.finish(settings, FX, scale)
 end
 
 function love.keypressed(key, scancode)

@@ -157,15 +157,16 @@ local simple = {
 
 -- Maps gameplay events to sounds.
 function Audio.event(name, arg)
+    local enemyType = type(arg) == "table" and arg.type or nil
     if name == "shoot" then
-        Audio.play((arg or 1) >= 3 and "shoot_multi" or "shoot")
+        Audio.play((arg and arg.count or 1) >= 3 and "shoot_multi" or "shoot")
     elseif name == "hit" then
-        Audio.play("hit", { pitch = ENEMY_PITCH[arg] or 1 })
+        Audio.play("hit", { pitch = ENEMY_PITCH[enemyType] or 1 })
     elseif name == "kill" then
-        if arg == "tank" then
+        if enemyType == "tank" then
             Audio.play("explode")
         else
-            Audio.play("kill", { pitch = ENEMY_PITCH[arg] or 1 })
+            Audio.play("kill", { pitch = ENEMY_PITCH[enemyType] or 1 })
         end
     elseif name == "pickup" then
         if now - lastPickup < cfg.pickupComboWindow then

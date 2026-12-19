@@ -53,8 +53,13 @@ src/projectile.lua  Projektil-Entität
 src/spawner.lua     Zeitbasiertes Spawnen und Skalierung der Schwierigkeit
 src/upgrades.lua    Upgrade-Auswahl und -Anwendung (Definitionen in config.upgrades)
 src/input.lua       Tastatur, Gamepad, Touch-Joystick → Bewegungsvektor und abstrakte Aktionen
-src/render.lua      Zeichnet die Welt (Raster, Entitäten, Partikel, Schadenszahlen)
-src/ui.lua          HUD, Menüs, Level-up-Karten, Treffertests für Maus/Touch
+src/render.lua      Zeichnet die Welt: Parallax-Staub, Gegner, Projektile, Spieler, Partikel, Schadenszahlen
+src/ui.lua          HUD, Menüs, Upgrade-Karten, Übergänge, Treffertests für Maus/Touch
+src/fx.lua          Visuelle Effekte aus Gameplay-Events: Partikel, Splitter, Shake, Flashes
+src/post.lua        Hintergrund-Shader und Postprocessing (Bloom, CRT)
+src/shaders.lua     GLSL-Quellen (GLSL ES 1.00 kompatibel)
+src/font.lua        Prozedurale Pixelschrift (ImageFont aus Bitmaps im Code)
+src/tween.lua       Springs und Easing für Animationen
 src/shapes.lua      Neon-Formen, die render.lua und ui.lua gemeinsam nutzen
 src/settings.lua    Einstellungen dauerhaft speichern (settings.txt im LÖVE-Speicherordner)
 src/audio/synth.lua         Audiosynthese: Oszillatoren, Noise, ADSR, FM, Filter, Delay, Reverb
@@ -64,12 +69,14 @@ src/audio/music_thread.lua  Hintergrund-Thread, der die Musik rendert
 src/audio/manager.lua       Wiedergabe: Pools, Voice-Limit, Musik-Crossfade, Intensität
 tools/headless_test.lua  Automatischer Test ohne LÖVE (siehe unten)
 tools/export_audio.lua   Exportiert alle Sounds und Musik-Stems als WAV
+tools/check_shaders.lua  Kompiliert alle Shader mit glslangValidator (Mobile + Desktop)
 ```
 
 Zur Struktur aus der Vorgabe kommen Dateien hinzu:
 - `render.lua` trennt die Weltdarstellung von der Logik.
 - `shapes.lua` vermeidet doppelten Zeichencode in `render.lua` und `ui.lua`.
 - `settings.lua` und `src/audio/` bilden das Audio-System.
+- `fx.lua`, `post.lua`, `shaders.lua`, `font.lua` und `tween.lua` bilden die Präsentationsschicht.
 - `tools/` enthält den automatischen Test und den Audio-Export.
 
 ### Architektur
@@ -79,6 +86,61 @@ Zur Struktur aus der Vorgabe kommen Dateien hinzu:
 - **Werte sind datengetrieben.** Neue Gegner, Upgrades oder Spawn-Phasen sind Einträge in `src/config.lua`. Ein neuer Gegner braucht nur `shape`, `color` und seine Werte. Ein Upgrade verändert über `stat` mit `mult` oder `add` einen Spielerwert.
 - **Die Bewegung ist framerate-unabhängig.** Sie nutzt delta time. `dt` ist auf 1/20 s begrenzt, damit nach Rucklern nichts durch Wände tunnelt.
 - **Die Darstellung skaliert.** Die logische Höhe ist 720 Einheiten, die Breite folgt dem Seitenverhältnis. Es gibt keine schwarzen Ränder. Schriften werden in echter Pixelgröße gerastert und bleiben deshalb scharf.
+
+## Grafik und Game Feel
+
+### Stil
+
+- **Palette** (`config.colors`): tiefes Indigo als Grund, Cyan für den Spieler, warme Farben für Gegner, Lime für XP, Gold für Belohnungen, Magenta als Akzent.
+- **Typografie:** eine eigene 5×7-Pixelschrift, als Bitmaps im Code definiert (`src/font.lua`). Sie wird zur Laufzeit als `ImageFont` erzeugt. Die Punkte rasten auf ganze Bildschirmpixel ein, so bleibt die Schrift bei jeder Auflösung scharf.
+- **Panels:** mit abgeschrägten Ecken, statt runder.
+
+### Hintergrund und Postprocessing
+
+| Stufe | Inhalt |
+|---|---|
+| Hintergrund-Shader | Farbverlauf, langsam treibender Nebel mit Parallax, Welt-Raster, Vignette. Bei Levelaufstieg läuft ein Lichtring durch das Raster. |
+| Parallax-Staub | drei Sternenebenen mit unterschiedlicher Tiefe, leichtes Funkeln |
+| Bloom | Bright Pass und Gauß-Blur in 1/4-Auflösung (günstig auf Mobile). Er wirkt nur auf die Welt, die UI bleibt scharf. |
+| CRT | Scanlines, Film Grain, leichte chromatische Aberration am Rand, Vignette |
+| Flash | additive Farbblitze bei Treffer, Levelaufstieg, Start, Sieg und Game over |
+
+Sind CRT und Bloom auf 0 %, werden keine Canvases genutzt. Das ist der günstigste Pfad für schwache Geräte. Kompiliert ein Shader nicht, wird nur dieser Effekt ausgelassen.
+
+### Game Feel
+
+- **Gegner:** Sie wachsen beim Spawnen mit Überschwinger ins Bild. Bei Treffern blitzen sie weiß und dehnen sich kurz. Jeder Typ hat ein eigenes Innenmotiv, das hält die Silhouetten auch in großen Gruppen lesbar.
+- **Explosionen:** Die Umrisse zerfallen in Splitter, die rotierend wegfliegen. Dazu kommen Funken, Lichtblitz und Ring. Sechsecke explodieren größer.
+- **Projektile:** sich verjüngende Leuchtspuren. Der Spieler zieht Nachbilder und Triebwerksfunken.
+- **Schadenszahlen:** Ihre Größe wächst mit dem Schaden. Starke Würfe (über 110 %) werden gold. Schnelle Treffer auf denselben Gegner werden zu einer wachsenden Zahl zusammengefasst, das verhindert Zahlensalat.
+- **Screen Shake:** Trauma-Modell mit weichem Rauschen statt Zufallszittern. Treffer am Spieler schütteln stark, Sechseck-Explosionen mittel, normale Kills kaum.
+- **Levelaufstieg:** Ringe, Funkenregen, Gold-Flash, Raster-Puls, chromatischer Impuls, Strahlenkranz und ein federnder Banner.
+- **Upgrade-Karten:** Sie fallen versetzt mit Federung ins Bild. Die ausgewählte Karte hebt sich. Nach der Wahl wächst sie und blendet aus, die anderen fallen weg.
+- **Seltenheit** (rein visuell, ändert keine Werte): Gewöhnlich, Selten, Episch, Legendär. Legendär erscheint, wenn eine Wahl die letzte Stufe eines Upgrades erreicht. Höhere Stufen bekommen Lauflicht am Rand, Funkeln und pulsierenden Glow.
+- **UI:** Buttons fahren gefedert ein. Übergänge blenden weich ab. Titel wellen sich mit RGB-Versatz, Game-over-Buchstaben fallen einzeln. Die Statistik zählt hoch.
+- **HUD:** Level-Badge, LP-Leiste mit verzögertem Schadensstück, XP-Leiste mit Pickup-Blitz. Der Timer ist das größte Element und pulsiert in der letzten Minute gold. Kills federn bei jedem Treffer. Bei wenig LP pulsiert eine rote Vignette.
+
+### Grafikoptionen
+
+Im Einstellungsmenü unter „Grafik“, je 0–100 % und gespeichert:
+- CRT-Effekte
+- Bloom
+- Screen Shake
+- Partikel (steuert auch Sterne, Nebel-Detail und das Partikellimit)
+
+### Performance
+
+- Die Welt wird nach Blend-Modus gruppiert gezeichnet: erst alle additiven Glows, dann alle festen Formen. So bleibt das automatische Batching von LÖVE 11 wirksam.
+- Gemessen mit 320 Gegnern, 40 Projektilen, 150 Kristallen, 900 Partikeln und 60 Schadenszahlen: 18 Blend-Wechsel pro Frame, ca. 1,8 ms CPU für die Welt (LuaJIT, GPU gestubbt).
+- Ohne Bloom bekommen die Gegner einen zweiten Halo, damit sie trotzdem leuchten. Mit Bloom reicht einer.
+
+### Shader prüfen
+
+```bash
+luajit tools/check_shaders.lua
+```
+
+Das kompiliert alle Shader mit `glslangValidator` unter einem LÖVE-ähnlichen Header, für GLSL ES 1.00 (Mobile) und GLSL 1.20 (Desktop).
 
 ## Audio
 
@@ -121,7 +183,7 @@ Gegen Lautstärkespitzen und Clipping:
 
 ### Einstellungen
 
-Im Hauptmenü und im Pausenmenü unter „Einstellungen“:
+Im Hauptmenü und im Pausenmenü unter „Einstellungen“ (Audio):
 - Master-Lautstärke
 - Musik
 - Soundeffekte
@@ -162,6 +224,7 @@ Der Test stubbt die LÖVE-API und prüft jeden Zeichenaufruf auf gültige Zahlen
 - Menü, Pause, Mausklick, Touch-Auswahl im Hochformat, Größenänderung, Beenden
 - Audio: Samples und Lautstärken im gültigen Bereich, Voice-Limit, Musikwechsel zwischen Menü, Spiel und Game over
 - Einstellungen: Slider per Taste und Klick, Stumm, Speichern und Neuladen
+- Grafik: alle Effekte aus (ohne Canvas) und alle auf Maximum, Shader-Uniforms gültig
 
 Umgebungsvariablen:
 
