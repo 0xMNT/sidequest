@@ -2,6 +2,7 @@
 -- damage numbers, screen shake (trauma), flashes, grid pulse, player trail.
 -- Presentation only: reads event payloads, never changes the game.
 local config = require("src.config")
+local W = require("src.data.weapons")
 
 local sqrt, cos, sin, min, max, floor, pi, log =
     math.sqrt, math.cos, math.sin, math.min, math.max, math.floor, math.pi, math.log
@@ -72,7 +73,7 @@ local function glow(x, y, color, radius, life)
           color = color, drag = 0 })
 end
 
-local SIDES = { circle = 8, triangle = 3, hexagon = 6, diamond = 4 }
+local SIDES = { circle = 8, triangle = 3, diamond = 4, pentagon = 5, hexagon = 6, heptagon = 7, octagon = 8, decagon = 10 }
 
 -- Breaks a regular polygon outline into flying, spinning edge shards.
 local function shards(x, y, shape, radius, rot, color, speed, nx, ny, life)
@@ -119,23 +120,55 @@ end
 
 ---------------------------------------------------------------- events
 
+local function elementColor(a)
+    local el = a.element and W.elements[a.element]
+    return el and el.color or a.color
+end
+
+local ICE = W.elements.ice.color
+local FIRE = W.elements.fire.color
+
 function FX.event(name, a)
     a = a or {}
-    if name == "shoot" then
-        sparks(a.x, a.y, colors.projectile, 2, 160, 1.5, 0.12, cos(a.angle), sin(a.angle), 0.8)
+    if name == "fire" then
+        local c = W.types[a.weapon].color
+        if a.angle then
+            sparks(a.x, a.y, c, 3, 200, 1.6, 0.15, cos(a.angle), sin(a.angle), 0.8)
+        elseif a.weapon == "pulse" then
+            glow(a.x, a.y, c, 40, 0.18)
+        end
     elseif name == "hit" then
-        local def = config.enemies[a.type]
-        sparks(a.x - a.nx * a.radius, a.y - a.ny * a.radius, def.color, 4, 200, 1.5, 0.22, -a.nx, -a.ny, 1.6)
+        if a.dot then
+            if random() < 0.3 then sparks(a.x, a.y - a.radius * 0.5, FIRE, 1, 60, 1.5, 0.3, 0, -1, 1) end
+        else
+            sparks(a.x - a.nx * a.radius, a.y - a.ny * a.radius, elementColor(a), 3, 200, 1.5, 0.22, -a.nx, -a.ny, 1.6)
+        end
         damageText(a.enemy, a.x, a.y - a.radius, a.dmg, a.roll)
     elseif name == "kill" then
-        local def = config.enemies[a.type]
-        local big = a.type == "tank"
-        shards(a.x, a.y, def.shape, a.radius, a.rot or 0, def.color, big and 240 or 190, a.nx, a.ny, big and 0.9 or 0.6)
-        sparks(a.x, a.y, def.color, big and 26 or 9, big and 380 or 260, 2.2, big and 0.8 or 0.5)
-        glow(a.x, a.y, def.color, a.radius * (big and 5 or 3.2), big and 0.35 or 0.2)
-        ring(a.x, a.y, def.color, a.radius * (big and 4.5 or 2.6), big and 0.5 or 0.32, big and 4 or 2.5)
+        local big = a.type == "tank" or a.boss
+        local c = a.color
+        shards(a.x, a.y, a.shape, a.radius, a.rot or 0, c, big and 240 or 190, a.nx, a.ny, big and 0.9 or 0.6)
+        sparks(a.x, a.y, c, big and 26 or 9, big and 380 or 260, 2.2, big and 0.8 or 0.5)
+        glow(a.x, a.y, c, a.radius * (big and 5 or 3.2), big and 0.35 or 0.2)
+        ring(a.x, a.y, c, a.radius * (big and 4.5 or 2.6), big and 0.5 or 0.32, big and 4 or 2.5)
         damageText(a.enemy, a.x, a.y - a.radius, a.dmg, a.roll)
-        if big then FX.addTrauma(0.2) else FX.addTrauma(0.015) end
+        if big then FX.addTrauma(0.2) else FX.addTrauma(0.012) end
+    elseif name == "explosion" then
+        local small = a.kind == "bomblet"
+        local c = a.kind == "wildfire" and FIRE or W.types.cluster.color
+        ring(a.x, a.y, c, a.radius * 1.1, small and 0.25 or 0.4, small and 2.5 or 4)
+        glow(a.x, a.y, c, a.radius * 1.2, small and 0.18 or 0.28)
+        glow(a.x, a.y, { 1, 1, 0.9 }, a.radius * 0.5, 0.1)
+        sparks(a.x, a.y, c, small and 5 or 14, small and 220 or 360, 2, small and 0.3 or 0.5)
+        FX.addTrauma(small and 0.03 or 0.09)
+    elseif name == "freeze" then
+        ring(a.x, a.y, ICE, a.radius * 2.2, 0.3, 2)
+        sparks(a.x, a.y, ICE, 5, 120, 1.5, 0.35)
+    elseif name == "shatter" then
+        shards(a.x, a.y, "hexagon", a.radius * 1.2, random() * pi, ICE, 300, 0, 0, 0.7)
+        sparks(a.x, a.y, ICE, 16, 340, 2, 0.5)
+        glow(a.x, a.y, ICE, a.radius * 4, 0.25)
+        FX.addTrauma(0.05)
     elseif name == "hurt" then
         sparks(a.x, a.y, colors.hp, 18, 260, 2.2, 0.45)
         ring(a.x, a.y, colors.hp, 70, 0.3, 3)
@@ -146,24 +179,55 @@ function FX.event(name, a)
             FX.texts[#FX.texts + 1] = { x = a.x, y = a.y - 26, vx = 0, vy = -70, value = -a.amount,
                                         life = 0.9, maxLife = 0.9, pop = 1, hurt = true }
         end
-    elseif name == "pickup" then
-        sparks(a.x, a.y, colors.xp, 2, 90, 1.5, 0.25)
-    elseif name == "levelup" then
-        ring(a.x, a.y, colors.accent, 260, 0.7, 5)
-        ring(a.x, a.y, colors.player, 180, 0.55, 3)
-        ring(a.x, a.y, colors.magenta, 110, 0.45, 2)
-        sparks(a.x, a.y, colors.accent, 46, 520, 2.6, 0.9)
-        glow(a.x, a.y, colors.accent, 160, 0.5)
-        FX.pulse.x, FX.pulse.y, FX.pulse.age = a.x, a.y, 0
-        FX.flashScreen(1, 0.85, 0.5, 0.28)
-        FX.chroma = max(FX.chroma, 0.008)
-        FX.addTrauma(0.18)
-    elseif name == "upgrade" then
-        ring(a.x, a.y, colors.player, 90, 0.4, 3)
-        sparks(a.x, a.y, colors.player, 16, 300, 2, 0.5)
+    elseif name == "flux" then
+        sparks(a.x, a.y, colors.flux, 2, 100, 1.5, 0.25)
+    elseif name == "crate" then
+        local c = colors.flux
+        if a.powerup then c = require("src.data.items").powerups[a.powerup].color end
+        ring(a.x, a.y, c, 90, 0.45, 3)
+        sparks(a.x, a.y, c, 24, 320, 2.2, 0.6)
+        glow(a.x, a.y, c, 80, 0.3)
+        if a.powerup == "shockwave" then
+            FX.addTrauma(0.4)
+            FX.flashScreen(0.7, 1, 0.6, 0.25)
+        end
+    elseif name == "shield" or name == "revive" then
+        ring(a.x, a.y, colors.player, 120, 0.6, 4)
+        ring(a.x, a.y, colors.accent, 80, 0.45, 3)
+        sparks(a.x, a.y, colors.player, 30, 300, 2.2, 0.7)
+        FX.flashScreen(0.4, 0.9, 1, name == "revive" and 0.4 or 0.2)
     elseif name == "wave" then
         FX.addTrauma(0.22)
         FX.flashScreen(0.9, 0.15, 0.35, 0.12)
+    elseif name == "wavestart" then
+        FX.flashScreen(0.4, 0.9, 1, 0.2)
+    elseif name == "bossspawn" then
+        ring(a.x, a.y, colors.magenta, 220, 0.9, 5)
+        FX.addTrauma(0.5)
+        FX.flashScreen(1, 0.2, 0.6, 0.3)
+        FX.chroma = max(FX.chroma, 0.01)
+    elseif name == "bossenrage" then
+        ring(a.x, a.y, colors.hp, 180, 0.6, 5)
+        FX.addTrauma(0.3)
+    elseif name == "bosssummon" then
+        ring(a.x, a.y, colors.magenta, a.radius * 3, 0.5, 3)
+    elseif name == "bosskill" then
+        for k = 0, 2 do ring(a.x, a.y, k == 1 and colors.accent or a.color, 200 + k * 120, 0.8 + k * 0.25, 5) end
+        sparks(a.x, a.y, a.color, 70, 600, 2.6, 1.2)
+        sparks(a.x, a.y, colors.accent, 40, 500, 2.6, 1.2)
+        FX.addTrauma(0.8)
+        FX.flashScreen(1, 0.85, 0.6, 0.45)
+        FX.chroma = max(FX.chroma, 0.014)
+    elseif name == "waveclear" then
+        for i, e in ipairs(a.enemies or {}) do
+            if i > 120 then break end
+            shards(e.x, e.y, e.shape, e.radius, e.rot or 0, e.color, 150, 0, 0, 0.5)
+        end
+        ring(a.x, a.y, colors.accent, 600, 1.0, 5)
+        FX.pulse.x, FX.pulse.y, FX.pulse.age = a.x, a.y, 0
+        FX.flashScreen(1, 0.85, 0.5, 0.3)
+        FX.chroma = max(FX.chroma, 0.008)
+        FX.addTrauma(0.25)
     elseif name == "start" then
         FX.reset()
         FX.flashScreen(0.4, 0.9, 1, 0.35)

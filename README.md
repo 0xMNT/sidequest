@@ -1,7 +1,7 @@
 # Neon Survivor
 
-Ein kleines 2D-Survival-Roguelite mit [LÖVE](https://love2d.org/) und Lua.
-Überlebe zehn Minuten gegen immer mehr Gegner. Du greifst automatisch an, sammelst Erfahrung und wählst bei jedem Levelaufstieg eines von drei Upgrades.
+Ein wellenbasiertes 2D-Action-Roguelite mit [LÖVE](https://love2d.org/) und Lua.
+Überstehe 20 Wellen und vier Bosse. Zwischen den Wellen baust du im Shop mit der Währung **Flux** deinen Build: Waffen, Waffen-Upgrades, Module, Attribute und Spezialteile.
 Die Grafik besteht nur aus geometrischen Formen, Neonfarben und Partikeln. Soundeffekte und Musik werden prozedural erzeugt. Es gibt keine externen Assets.
 
 ## Installation und Start
@@ -19,79 +19,185 @@ Die Grafik besteht nur aus geometrischen Formen, Neonfarben und Partikeln. Sound
 
 ## Steuerung
 
+### Im Kampf
+
 | Aktion | Tastatur | Controller | Touch / Maus |
 |---|---|---|---|
 | Bewegen | WASD oder Pfeiltasten | linker Stick / Steuerkreuz | Finger ziehen (schwebender Joystick) |
-| Angriff | automatisch auf den nächsten Gegner | automatisch | automatisch |
-| Menü wählen | W/S, Pfeiltasten, Enter / Leertaste | Steuerkreuz, A | tippen / klicken |
-| Upgrade wählen | 1–3 oder Pfeiltasten + Enter | Steuerkreuz, A | Karte tippen / klicken |
+| Angriff | automatisch, jede Waffe für sich | automatisch | automatisch |
 | Pause | Esc oder P | Start | Pause-Symbol oben rechts |
-| Einstellung ändern | Links/Rechts, Enter | Steuerkreuz, A | Slider klicken / ziehen |
 | Vollbild | F11 oder Alt+Enter | – | – |
+
+### Im Shop
+
+| Aktion | Tastatur | Controller | Touch / Maus |
+|---|---|---|---|
+| Fokus bewegen | Pfeiltasten / WASD | Steuerkreuz | Zeigen |
+| Angebot kaufen | 1–4 oder Enter auf dem Angebot | A | Karte anklicken / antippen |
+| Angebot sperren / entsperren | L | X | Schloss auf der Karte, Rechtsklick |
+| Neu würfeln (Reroll) | R | Y | Button „Neu würfeln“ |
+| Waffe/Modul/Fundstück verwalten | Enter auf dem Slot | A | Slot anklicken / antippen |
+| Werteansicht | Tab | LB | Button „Werte“ |
+| Nächste Welle starten | N | RB | Button „Welle starten“ |
+| Popup / Werte schließen | Esc oder Backspace | B | außerhalb tippen |
 
 Das Spiel pausiert automatisch, wenn das Fenster den Fokus verliert.
 
-## Spielregeln
+## Spielablauf
 
-- **Gegner:** roter Kreis (normal), oranges Dreieck (schnell, wenig LP), violettes Sechseck (langsam, viele LP).
-- **Erfahrung:** Besiegte Gegner hinterlassen grüne Kristalle. In der Nähe fliegen sie zu dir.
-- **Levelaufstieg:** Das Spiel pausiert und du wählst eines von drei zufälligen Upgrades. Jeder Aufstieg heilt dich außerdem um 10 % der maximalen LP.
-- **Upgrades:** Mehr Schaden, Höhere Angriffsfrequenz, Mehr Tempo, Zusätzliches Projektil, Größere Reichweite, Mehr Lebenspunkte. Einige haben eine Maximalstufe.
-- **Schwierigkeit:** Spawnrate, Gegner-LP und Gegnertempo steigen mit der Zeit. Jede Minute erscheint ein Ring aus Gegnern.
-- **Ziel:** 10:00 Minuten überleben.
+1. **Welle:** 30 s (Welle 1) bis 90 s (Welle 20). Gegner kommen dichter, zäher und schneller. Alle 18 s erscheint ein Ring aus Gegnern.
+2. **Wellenende:** Übrige Gegner zerfallen, liegendes Flux fliegt automatisch zu dir. Du bekommst den Wellenbonus.
+3. **Shop:** Die Simulation ist angehalten. Du kaufst, würfelst neu, sperrst, kombinierst und verkaufst, so lange du willst. Die nächste Welle startet erst auf deinen Befehl.
+4. **Boss:** Welle 5, 10, 15 und 20. Die Welle endet, wenn der Boss fällt. Überschreitet der Kampf die Wellendauer, rastet der Boss aus (schneller, häufigere Angriffe).
+5. **Sieg:** nach dem Boss in Welle 20. **Game over:** bei 0 LP (außer mit Phönix-Protokoll).
+
+Zu Beginn jeder Welle hast du volle LP. Es gibt keine Level-ups im Kampf: Fortschritt entsteht nur im Shop.
+
+### Gegner
+
+| Gegner | Form | Eigenschaft |
+|---|---|---|
+| Normal | roter Kreis | ausgewogen |
+| Schnell | oranges Dreieck | schneller als du, wenig LP (ab Welle 3) |
+| Zäh | violettes Sechseck | langsam, viele LP, mehr Flux (ab Welle 4) |
+| Bosse | Achteck, Fünfeck, Siebeneck, Zehneck | Ansturm mit Vorwarnlinie, Geschossringe, Spiralen, Beschwörungen |
+
+### Flux (Währung)
+
+- Besiegte Gegner lassen goldene Dreiecks-Splitter fallen. In deinem Sammelradius fliegen sie zu dir.
+- **Wellenbonus:** 8 + 2 × Welle. **Bossbonus:** +40, dazu ein großer Flux-Regen beim Tod des Bosses.
+- Nicht ausgegebenes Flux bleibt erhalten.
+- **Gegen Inflation:** Flux pro Kill sinkt mit der Welle (`1 / (1 + 0,05 × (Welle − 1))`), während die Zahl der Gegner steigt. Shop-Preise steigen linear um 6 % pro Welle. Der Flux-Katalysator lässt sich höchstens zweimal kaufen, der Zinskern zahlt höchstens 25 Flux pro Welle.
+
+### Shop
+
+- **Vier Angebote** pro Seite aus fünf Kategorien: neue Waffe, Waffen-Upgrade (nur für Waffentypen, die du besitzt), Modul, Attribut, Spezialteil (selten).
+- Jede Karte zeigt Name, Symbol, Seltenheit, Typ, Element, Beschreibung, konkrete Werte, Preis und die **Wirkung auf deinen Build**, z. B. „Kampfkraft 220 → 310“, „Schaden 108 % → 124 %“, „Synergie: Zersplittern!“ oder „Kombinierbar mit vorhandener Waffe“.
+- Mehrere Käufe hintereinander sind möglich. Ein Kauf schließt den Shop nicht und startet keine Welle. Gekaufte Karten werden als „Verkauft“ markiert. Neue Angebote gibt es nur durch Reroll oder nach der nächsten Welle.
+- Rot markiert: zu wenig Flux. Mit Hinweis: kein Slot frei, schon vorhanden, Maximalstufe.
+- **Reroll:** kostet 5 Flux, jeder weitere Reroll im selben Shop +3. Der Aufschlag setzt sich nach jeder Welle zurück. Die Kosten stehen immer auf dem Button. Unbegrenzt, solange das Flux reicht.
+- **Seltenheit:** Die Chancen auf Selten, Episch und Legendär steigen mit der Welle und mit dem Attribut Glück.
+- **Sperren:** kostenlos. Gesperrte Angebote bleiben bei Rerolls und über die nächste Welle hinweg erhalten. Sie leuchten cyan und tragen ein geschlossenes Schloss.
+
+### Waffen
+
+Sechs Slots, Duplikate erlaubt. Stufen: Gewöhnlich, Selten, Episch, Legendär (mehr Schaden, kürzere Abklingzeit, stärkere Spezialwirkung).
+
+| Waffe | Element | Verhalten |
+|---|---|---|
+| Plasma-Laser | Feuer | durchdringender Strahl bis zur vollen Reichweite, setzt in Brand |
+| Kettenblitz | Blitz | springt zwischen Gegnern, Schaden fällt je Sprung, betäubt kurz |
+| Frostkanone | Eis | Geschoss verlangsamt, drei Treffer frieren ein (gefrorene Gegner machen keinen Kontaktschaden) |
+| Clusterbomben | Explosion | Bombe im Bogen, Flächenschaden, zerfällt in Bomblets |
+| Orbitalsatelliten | Energie | kreisen um dich, Kontaktschaden mit Rückstoß; mehrere Orbital-Waffen bilden eigene Ringe |
+| Energiepuls | Kinetik | Schockwelle um dich, starker Rückstoß, löscht feindliche Geschosse |
+
+Jede Waffe hat eigene Effekte (Strahl, Zickzack-Blitz, Eisdiamanten, Bombenbogen mit Zielmarker, Satelliten, Schockring) und einen eigenen Sound. Höhere Stufen klingen tiefer und sehen breiter aus.
+
+- **Kombinieren:** Zwei gleiche Waffen gleicher Stufe ergeben eine Waffe der nächsten Stufe. Der Slot zeigt dann ein goldenes Dreieck. Das Popup zeigt vorher die Werte alt → neu.
+- **Verkaufen:** für 50 % des Grundwerts. Die letzte Waffe lässt sich nicht verkaufen.
+
+### Module (6 Slots, je einmal)
+
+| Modul | Wirkung |
+|---|---|
+| Overclock | +30 % Angriffstempo, −12 % Schaden |
+| Glass Core | +40 % Schaden, −30 % max. LP |
+| Splitter | Frostgeschosse teilen sich beim Treffer, Bomben +2 Bomblets |
+| Recycler | 30 % Chance auf zusätzliches Flux pro Gegner |
+| Resonance | pro weiterer Waffe gleichen Elements +12 % Schaden, +8 % Angriffstempo |
+| Emergency Shield | unter 30 % LP: 3 s unverwundbar (alle 40 s) |
+| Würfelchip | ein Gratis-Reroll pro Shop, Reroll-Aufschlag halbiert |
+| Zinskern | nach jeder Welle +10 % deines Flux (max. 25) |
+| Gravitonfeld | +60 % Sammelradius, Flux fliegt schneller |
+
+Module lassen sich für 50 % ihres Preises verkaufen.
+
+### Element-Synergien
+
+Synergien ändern die Mechanik, nicht nur Zahlen. Sie sind aktiv, sobald beide Waffentypen ausgerüstet sind:
+
+| Synergie | Waffen | Wirkung |
+|---|---|---|
+| Zersplittern | Frost + Cluster | Explosionen zerschlagen gefrorene Gegner unter 35 % LP. Sie zerplatzen in vier Eissplitter, die weitere Gegner kühlen. |
+| Flächenbrand | Laser + Cluster | Brennende Gegner explodieren beim Tod und entzünden ihre Umgebung (Kettenreaktion). |
+| Supraleiter | Frost + Kettenblitz | +2 Sprünge, von unterkühlten Gegnern springt der Blitz doppelt so weit. |
+| Strahlengitter | Laser + Orbital | Jeder Laserschuss verbindet alle Satelliten zu einem schneidenden Strahlenring. |
+
+### Attribute und Spezialteile
+
+- **Attribute:** max. LP, Regeneration, Panzerung (zieht Schaden flach ab, höchstens 75 %), Tempo, Schaden, Angriffstempo, Fläche (Radius und Reichweite), Sammelradius, Glück. Der Wert steigt mit der Seltenheit.
+- **Spezialteile:** Nanopanzer (+20 LP, +2 Panzerung), Prototyp-Kern (wertet eine zufällige Waffe um eine Stufe auf), Phönix-Protokoll (einmalige Wiederbelebung mit 50 % LP und Schockwelle), Flux-Katalysator (+20 % Flux, max. 2).
+
+### Kisten und Power-ups
+
+Während einer Welle erscheinen alle 18–30 s Kisten in 220–480 Einheiten Abstand. Ein Pfeil am Bildrand zeigt die Richtung, nach 25 s verschwinden sie. Inhalt:
+
+- Flux, Reparatur (35 % LP), Waffe, Modul
+- Power-ups: Overdrive (+60 % Angriffstempo), Phasenschild (unverwundbar), Flux-Magnet, Zeitlupe (Gegner und Geschosse 60 % langsamer), Überladung (+50 % Schaden), Schockwelle
+
+Eine gefundene Waffe oder ein Modul wird ausgerüstet, wenn ein Slot frei ist. Sonst landet der Fund unter **Fundstücke** (bis zu 4). Im Shop entscheidest du: ausrüsten oder in Flux umwandeln (35 % des Werts). Bestehende Ausrüstung wird nie stillschweigend ersetzt. Ist auch der Fundstücke-Speicher voll, wird der Fund sofort in Flux umgewandelt und angezeigt.
+
+### Speichern
+
+Der Run wird beim Öffnen des Shops und nach jeder Shop-Transaktion gespeichert (`run.lua` im LÖVE-Speicherordner). Im Hauptmenü erscheint dann „Fortsetzen · Welle N“. Fortgesetzt wird im Shop vor dieser Welle. Ein Abbruch mitten in der Welle setzt also auf den Stand davor zurück. Nach Sieg oder Game over wird der Spielstand gelöscht.
+
+Der Spielstand wird in einer leeren Umgebung geladen (kein Code-Zugriff) und vollständig validiert: Slots, Stufen, eindeutige Module, Angebote, keine negativen oder gebrochenen Flux-Werte. Ein ungültiger Spielstand wird ignoriert.
 
 ## Projektstruktur
 
 ```
-main.lua            Einstieg: verbindet LÖVE-Callbacks mit Eingabe, Logik und Darstellung
-conf.lua            Fenster- und Modulkonfiguration
-src/config.lua      Alle Spielwerte: Spieler, Waffe, Gegner, Spawn-Kurve, XP, Upgrades, Farben
-src/game.lua        Spielzustand und Simulation (State-Machine, Kollisionen, Effekte); kein Zeichnen
-src/player.lua      Spieler: Bewegung, Werte, Schaden
-src/enemy.lua       Gegner-Entität (Werte aus config.enemies)
-src/projectile.lua  Projektil-Entität
-src/spawner.lua     Zeitbasiertes Spawnen und Skalierung der Schwierigkeit
-src/upgrades.lua    Upgrade-Auswahl und -Anwendung (Definitionen in config.upgrades)
-src/input.lua       Tastatur, Gamepad, Touch-Joystick → Bewegungsvektor und abstrakte Aktionen
-src/render.lua      Zeichnet die Welt: Parallax-Staub, Gegner, Projektile, Spieler, Partikel, Schadenszahlen
-src/ui.lua          HUD, Menüs, Upgrade-Karten, Übergänge, Treffertests für Maus/Touch
-src/fx.lua          Visuelle Effekte aus Gameplay-Events: Partikel, Splitter, Shake, Flashes
-src/post.lua        Hintergrund-Shader und Postprocessing (Bloom, CRT)
-src/shaders.lua     GLSL-Quellen (GLSL ES 1.00 kompatibel)
-src/font.lua        Prozedurale Pixelschrift (ImageFont aus Bitmaps im Code)
-src/tween.lua       Springs und Easing für Animationen
-src/shapes.lua      Neon-Formen, die render.lua und ui.lua gemeinsam nutzen
-src/settings.lua    Einstellungen dauerhaft speichern (settings.txt im LÖVE-Speicherordner)
-src/audio/synth.lua         Audiosynthese: Oszillatoren, Noise, ADSR, FM, Filter, Delay, Reverb
-src/audio/sfx.lua           Sounddesign der Effekte (Rezepte)
-src/audio/music.lua         Komposition und Instrumente der Musik
-src/audio/music_thread.lua  Hintergrund-Thread, der die Musik rendert
-src/audio/manager.lua       Wiedergabe: Pools, Voice-Limit, Musik-Crossfade, Intensität
-tools/headless_test.lua  Automatischer Test ohne LÖVE (siehe unten)
+main.lua               Einstieg: verbindet LÖVE-Callbacks mit Eingabe, Logik und Darstellung
+conf.lua               Fenster- und Modulkonfiguration
+src/config.lua         Zentrale Werte: Spieler, Gegner, Wirtschaft, Kisten, Farben, Audio, Effekte
+src/data/waves.lua     20 Wellen und 4 Bosse, aus wenigen Kurven erzeugt
+src/data/weapons.lua   Waffentypen, Stufen-Skalierung, Elemente
+src/data/items.lua     Attribute, Waffen-Upgrades, Module, Spezialteile, Power-ups
+src/game.lua           State-Machine, Wellen, Flux, Shop-Steuerung, Speichern; kein Zeichnen
+src/economy.lua        Flux: verdienen, ausgeben (validiert), Preise, Belohnungen
+src/inventory.lua      Waffen-, Modul- und Fundstück-Slots; Kombinieren
+src/shop.lua           Angebote, Seltenheit, Reroll, Sperren, Kauf, Verkauf (alles validiert)
+src/build.lua          Abgeleitete Werte aus Attributen, Modulen, Waffen; Synergien; Build-Vorschau
+src/run.lua            Run-Zustand: Anlegen, Validieren, Serialisieren, Laden/Speichern
+src/combat.lua         Waffenverhalten, Statuseffekte, Explosionen, Synergien
+src/boss.lua           Boss-Angriffe
+src/crates.lua         Kisten, Inhalte, Power-ups
+src/player.lua         Spieler: Bewegung, Schaden mit Panzerung
+src/enemy.lua          Gegner und Bosse mit Statuseffekten
+src/projectile.lua     Geschosse (Frost, Eissplitter)
+src/spawner.lua        Spawnen pro Welle
+src/input.lua          Tastatur, Gamepad, Touch-Joystick → Bewegungsvektor und abstrakte Aktionen
+src/render.lua         Welt: Staub, Kisten, Flux, Gegner, Waffeneffekte, Geschosse, Spieler, Partikel
+src/ui.lua             HUD, Menüs, Shop, Inventar, Popups, Werteansicht, Treffertests für Maus/Touch
+src/fx.lua             Visuelle Effekte aus Gameplay-Events
+src/post.lua           Hintergrund-Shader und Postprocessing (Bloom, CRT)
+src/shaders.lua        GLSL-Quellen (GLSL ES 1.00 kompatibel)
+src/font.lua           Prozedurale Pixelschrift (ImageFont aus Bitmaps im Code)
+src/tween.lua          Springs und Easing
+src/shapes.lua         Neon-Formen für render.lua und ui.lua
+src/settings.lua       Einstellungen dauerhaft speichern (settings.txt)
+src/audio/             Synthese, Sounddesign, Musik, Wiedergabe (siehe Audio)
+tools/test_logic.lua   Unit-Tests für Wirtschaft, Shop, Inventar und Speichern
+tools/headless_test.lua  Automatischer Spieltest ohne LÖVE mit Bot
 tools/export_audio.lua   Exportiert alle Sounds und Musik-Stems als WAV
-tools/check_shaders.lua  Kompiliert alle Shader mit glslangValidator (Mobile + Desktop)
+tools/check_shaders.lua  Kompiliert alle Shader mit glslangValidator
 ```
-
-Zur Struktur aus der Vorgabe kommen Dateien hinzu:
-- `render.lua` trennt die Weltdarstellung von der Logik.
-- `shapes.lua` vermeidet doppelten Zeichencode in `render.lua` und `ui.lua`.
-- `settings.lua` und `src/audio/` bilden das Audio-System.
-- `fx.lua`, `post.lua`, `shaders.lua`, `font.lua` und `tween.lua` bilden die Präsentationsschicht.
-- `tools/` enthält den automatischen Test und den Audio-Export.
 
 ### Architektur
 
-- **Logik und Darstellung sind getrennt.** `game.lua` und die Entitäten rufen kein `love.graphics` auf. `render.lua` und `ui.lua` lesen den Zustand nur und ändern ihn nie. Das erleichtert spätere Erweiterungen, zum Beispiel einen Server-seitigen Multiplayer oder Replays.
-- **Eingaben sind abstrakt.** `input.lua` liefert einen Bewegungsvektor und Aktionen wie `up`, `confirm`, `pause` oder `choice1`. Die Logik weiß nicht, ob die Eingabe von Tastatur, Controller oder Touch kommt.
-- **Werte sind datengetrieben.** Neue Gegner, Upgrades oder Spawn-Phasen sind Einträge in `src/config.lua`. Ein neuer Gegner braucht nur `shape`, `color` und seine Werte. Ein Upgrade verändert über `stat` mit `mult` oder `add` einen Spielerwert.
-- **Die Bewegung ist framerate-unabhängig.** Sie nutzt delta time. `dt` ist auf 1/20 s begrenzt, damit nach Rucklern nichts durch Wände tunnelt.
-- **Die Darstellung skaliert.** Die logische Höhe ist 720 Einheiten, die Breite folgt dem Seitenverhältnis. Es gibt keine schwarzen Ränder. Schriften werden in echter Pixelgröße gerastert und bleiben deshalb scharf.
+- **Getrennte Schichten:** Wirtschaft (`economy`), Inventar (`inventory`), Shop (`shop`), Wellen (`data/waves`, `spawner`) und Kampf (`combat`, `boss`) sind eigene Module. `economy`, `inventory`, `shop`, `build` und `run` brauchen kein LÖVE und sind isoliert testbar.
+- **Validierte Transaktionen:** Kauf, Reroll, Verkauf, Kombinieren und Fundstück-Aktionen prüfen zuerst und ändern dann. Ein Fehlschlag lässt den Run unverändert und erzeugt ein `deny`-Event (Wackeln und Ton). Ausgeben akzeptiert nur ganze, nicht negative Beträge, der Kontostand kann nie negativ werden. Gekaufte Angebote sind gesperrt, ein Doppelkauf ist unmöglich.
+- **Logik und Darstellung sind getrennt.** `game.lua` und die Entitäten rufen kein `love.graphics` auf. `render.lua` und `ui.lua` lesen den Zustand nur. Alle Rückmeldungen laufen über Events (`fire`, `hit`, `kill`, `explosion`, `buy`, `reroll`, `lock`, `combine`, `crate`, `wavestart`, `waveclear`, `bossspawn` …), die `main.lua` an Audio, FX und UI verteilt.
+- **Eingaben sind abstrakt.** `input.lua` liefert einen Bewegungsvektor und Aktionen wie `confirm`, `reroll`, `lock`, `stats` oder `next`. Die Logik weiß nicht, ob die Eingabe von Tastatur, Controller oder Touch kommt.
+- **Datengetrieben:** Preise, Belohnungen, Reroll-Kosten, Seltenheitskurven, Kategorien-Gewichte, Kistenintervalle und Inhalte stehen in `config.economy` und `config.crates`. Waffen, Module und Wellen stehen in `src/data/`.
+- **Framerate-unabhängig:** delta time, `dt` auf 1/20 s begrenzt.
+- **Die Darstellung skaliert.** Logische Höhe 720, Breite folgt dem Seitenverhältnis. Der Shop hat ein breites Layout (Inventar nebeneinander) und ein schmales für Hochformat (2×2-Karten, Inventar untereinander).
 
 ## Grafik und Game Feel
 
 ### Stil
 
-- **Palette** (`config.colors`): tiefes Indigo als Grund, Cyan für den Spieler, warme Farben für Gegner, Lime für XP, Gold für Belohnungen, Magenta als Akzent.
+- **Palette** (`config.colors`): tiefes Indigo als Grund, Cyan für den Spieler, warme Farben für Gegner, Gold für Flux, Magenta für Bosse und Akzente. Jedes Element hat eine eigene Farbe (Feuer orange, Blitz blassblau, Eis hellcyan, Explosion gold, Energie violett, Kinetik grün).
 - **Typografie:** eine eigene 5×7-Pixelschrift, als Bitmaps im Code definiert (`src/font.lua`). Sie wird zur Laufzeit als `ImageFont` erzeugt. Die Punkte rasten auf ganze Bildschirmpixel ein, so bleibt die Schrift bei jeder Auflösung scharf.
 - **Panels:** mit abgeschrägten Ecken, statt runder.
 
@@ -99,26 +205,27 @@ Zur Struktur aus der Vorgabe kommen Dateien hinzu:
 
 | Stufe | Inhalt |
 |---|---|
-| Hintergrund-Shader | Farbverlauf, langsam treibender Nebel mit Parallax, Welt-Raster, Vignette. Bei Levelaufstieg läuft ein Lichtring durch das Raster. |
+| Hintergrund-Shader | Farbverlauf, langsam treibender Nebel mit Parallax, Welt-Raster, Vignette. Am Wellenende läuft ein Lichtring durch das Raster. |
 | Parallax-Staub | drei Sternenebenen mit unterschiedlicher Tiefe, leichtes Funkeln |
 | Bloom | Bright Pass und Gauß-Blur in 1/4-Auflösung (günstig auf Mobile). Er wirkt nur auf die Welt, die UI bleibt scharf. |
 | CRT | Scanlines, Film Grain, leichte chromatische Aberration am Rand, Vignette |
-| Flash | additive Farbblitze bei Treffer, Levelaufstieg, Start, Sieg und Game over |
+| Flash | additive Farbblitze bei Treffer, Wellenstart, Wellenende, Boss, Schockwelle, Sieg und Game over |
 
 Sind CRT und Bloom auf 0 %, werden keine Canvases genutzt. Das ist der günstigste Pfad für schwache Geräte. Kompiliert ein Shader nicht, wird nur dieser Effekt ausgelassen.
 
 ### Game Feel
 
-- **Gegner:** Sie wachsen beim Spawnen mit Überschwinger ins Bild. Bei Treffern blitzen sie weiß und dehnen sich kurz. Jeder Typ hat ein eigenes Innenmotiv, das hält die Silhouetten auch in großen Gruppen lesbar.
-- **Explosionen:** Die Umrisse zerfallen in Splitter, die rotierend wegfliegen. Dazu kommen Funken, Lichtblitz und Ring. Sechsecke explodieren größer.
-- **Projektile:** sich verjüngende Leuchtspuren. Der Spieler zieht Nachbilder und Triebwerksfunken.
-- **Schadenszahlen:** Ihre Größe wächst mit dem Schaden. Starke Würfe (über 110 %) werden gold. Schnelle Treffer auf denselben Gegner werden zu einer wachsenden Zahl zusammengefasst, das verhindert Zahlensalat.
-- **Screen Shake:** Trauma-Modell mit weichem Rauschen statt Zufallszittern. Treffer am Spieler schütteln stark, Sechseck-Explosionen mittel, normale Kills kaum.
-- **Levelaufstieg:** Ringe, Funkenregen, Gold-Flash, Raster-Puls, chromatischer Impuls, Strahlenkranz und ein federnder Banner.
-- **Upgrade-Karten:** Sie fallen versetzt mit Federung ins Bild. Die ausgewählte Karte hebt sich. Nach der Wahl wächst sie und blendet aus, die anderen fallen weg.
-- **Seltenheit** (rein visuell, ändert keine Werte): Gewöhnlich, Selten, Episch, Legendär. Legendär erscheint, wenn eine Wahl die letzte Stufe eines Upgrades erreicht. Höhere Stufen bekommen Lauflicht am Rand, Funkeln und pulsierenden Glow.
-- **UI:** Buttons fahren gefedert ein. Übergänge blenden weich ab. Titel wellen sich mit RGB-Versatz, Game-over-Buchstaben fallen einzeln. Die Statistik zählt hoch.
-- **HUD:** Level-Badge, LP-Leiste mit verzögertem Schadensstück, XP-Leiste mit Pickup-Blitz. Der Timer ist das größte Element und pulsiert in der letzten Minute gold. Kills federn bei jedem Treffer. Bei wenig LP pulsiert eine rote Vignette.
+- **Gegner:** Sie wachsen beim Spawnen mit Überschwinger ins Bild und blitzen bei Treffern weiß. Statuseffekte sind sichtbar: gefroren (Eisschale), unterkühlt (Eisring), brennend (Flammenpunkte), betäubt (kreisende Funken).
+- **Bosse:** eigene Formen mit rotierenden Innenringen, rote Vorwarnlinie vor dem Ansturm, pulsierender Rand im Rage-Modus, Boss-Leiste im HUD.
+- **Waffen:** Strahl mit Glühkern, Zickzack-Blitze (eisblau bei Supraleiter), Eisdiamanten mit Spur, Bomben im Bogen mit Schatten und Zielmarker, rotierende Satelliten, Schockringe.
+- **Explosionen und Kills:** Umrisse zerfallen in rotierende Splitter, dazu Funken, Lichtblitz und Ring. Treffer-Funken haben die Farbe des Elements.
+- **Flux:** goldene Splitter springen aus Gegnern, fliegen mit Leuchtspur zum Spieler. Aufeinanderfolgende Pickups steigen tonal (Combo).
+- **Schadenszahlen:** wachsen mit dem Schaden, starke Würfe gold, schnelle Treffer auf denselben Gegner werden zusammengefasst.
+- **Screen Shake:** Trauma-Modell mit weichem Rauschen.
+- **Wellen:** Banner „Welle N“ beim Start (Bosswellen in Magenta mit Bossname), Strahlenkranz und Raster-Puls beim Wellenende.
+- **Shop-Karten:** fallen versetzt mit Federung ins Bild; beim Reroll drehen sie sich um (Kartenrückseite); Kauf: Karte federt, „−Preis ◆“ steigt auf, „Verkauft“-Stempel springt auf; unbezahlbar: Karte wackelt mit Fehlerton; gesperrt: cyan Glow und Schloss-Animation. Seltenheit: Lauflicht am Rand, Funkeln und pulsierender Glow.
+- **Slots:** federn bei Kauf, Kombinieren und Ausrüsten; Stufen-Punkte; goldenes Dreieck bei möglicher Kombination; Tooltip mit Werten.
+- **HUD:** LP-Leiste mit verzögertem Schadensstück, Waffen-Leiste mit Abklingzeit, Power-ups mit Restzeit, Wellen-Timer (letzte 10 s gold), Flux-Zähler zählt animiert, Meldungen für Kistenfunde.
 
 ### Grafikoptionen
 
@@ -131,7 +238,7 @@ Im Einstellungsmenü unter „Grafik“, je 0–100 % und gespeichert:
 ### Performance
 
 - Die Welt wird nach Blend-Modus gruppiert gezeichnet: erst alle additiven Glows, dann alle festen Formen. So bleibt das automatische Batching von LÖVE 11 wirksam.
-- Gemessen mit 320 Gegnern, 40 Projektilen, 150 Kristallen, 900 Partikeln und 60 Schadenszahlen: 18 Blend-Wechsel pro Frame, ca. 1,8 ms CPU für die Welt (LuaJIT, GPU gestubbt).
+- Gemessen (vor dem Wellen-Umbau) mit 320 Gegnern, 40 Projektilen, 150 Kristallen, 900 Partikeln und 60 Schadenszahlen: 18 Blend-Wechsel pro Frame, ca. 1,8 ms CPU für die Welt (LuaJIT, GPU gestubbt). Waffeneffekte kommen als eigene Blend-Gruppen dazu.
 - Ohne Bloom bekommen die Gegner einen zweiten Halo, damit sie trotzdem leuchten. Mit Bloom reicht einer.
 
 ### Shader prüfen
@@ -153,16 +260,17 @@ Das kompiliert alle Shader mit `glslangValidator` unter einem LÖVE-ähnlichen H
 | Wiedergabe | `src/audio/manager.lua` | Source-Pools, Voice-Limit, Musik-Crossfade, Intensität |
 | Konfiguration | `config.audio` in `src/config.lua` | Lautstärken, Pools, Mindestabstände, Prioritäten, Intensitätskurven |
 
-Die Spiellogik ruft nie Audio auf. `game.lua` erzeugt Events wie `shoot`, `hit`, `kill`, `pickup`, `levelup` oder `wave`. `main.lua` reicht sie an `Audio.event` weiter. Der Manager liest den Spielzustand nur, um Track, Intensität und Ducking zu bestimmen.
+Die Spiellogik ruft nie Audio auf. `game.lua` erzeugt Events wie `fire`, `hit`, `kill`, `explosion`, `flux`, `buy` oder `wavestart`. `main.lua` reicht sie an `Audio.event` weiter. Der Manager liest den Spielzustand nur, um Track, Intensität und Ducking zu bestimmen.
 
 ### Soundeffekte
 
 - Alle Effekte werden beim Start einmal gerendert (ca. 0,3 s) und als `SoundData` gecacht.
 - Der Tonvorrat ist A-Moll/A-Dur, wie die Musik.
-- **Schuss:** Ab 3 Projektilen wird der Schuss schwerer (`shoot_multi`).
-- **Gegner:** Treffer und Tod klingen je Gegnertyp anders hoch. Ein besiegtes Sechseck explodiert hörbar größer.
-- **Erfahrung:** Aufeinanderfolgende XP-Pickups steigen eine pentatonische Leiter hinauf (Combo).
-- **Gegnerring:** Der minütliche Ring wird mit einem tiefen Warnhorn angekündigt (`wave`). Echte Bosse gibt es im Spiel noch nicht. Für einen späteren Boss ist der Sound schon da.
+- **Waffen:** je ein eigener Sound: Laser (zischender Sägezahn-Sweep), Kettenblitz (FM-Brummen mit Knistern), Frost (gläserner Ping), Cluster (Mörser-„Thoonk“ und Explosion, Bomblets heller), Puls (tiefes Wummern). Höhere Waffenstufen klingen tiefer. Dazu Einfrieren (Kristallknacken) und Zersplittern (Glasbruch).
+- **Gegner:** Treffer und Tod klingen je Gegnertyp anders hoch. Sechsecke und Bosse explodieren hörbar größer.
+- **Flux:** aufeinanderfolgende Pickups steigen eine pentatonische Leiter hinauf (Combo).
+- **Shop:** Kauf (Münz-Doppelton), Verkauf (fallender Münzton), Reroll (Mischgeräusch), Sperren (mechanischer Klick, Entsperren tiefer), Fehler (tiefes Doppelsummen), Kombinieren (verschmelzende Töne in einen Akkord).
+- **Welt:** Kiste, Power-up, Boss-Ankunft (tiefes Brüllen), Boss-Geschosse, Wellenende (Kadenz), Schild/Wiederbelebung, Gegnerring (Warnhorn).
 
 Gegen Lautstärkespitzen und Clipping:
 - Jeder Sound hat einen eigenen Pool. Insgesamt sind höchstens 16 Effekte gleichzeitig hörbar. UI-Sounds und Stinger (Priorität ≥ 4) dürfen das Limit überschreiten.
@@ -174,8 +282,8 @@ Gegen Lautstärkespitzen und Clipping:
 
 - **Hauptmenü:** 80 BPM, ruhiger Ambient-Synthwave mit Septakkorden, Arpeggio mit Echo, FM-Glocken und Reverb.
 - **Gameplay:** 112 BPM, Synthwave/Chiptune mit Oktav-Bass, Sidechain-Pad, Drums mit Fills, Puls-Arpeggio und Chiptune-Lead.
-- **Drei Stems:** `base`, `drive` und `lead` laufen sample-synchron. Sie werden nach Spielzeit eingeblendet: `drive` wird bis 1:30 voll, `lead` kommt ab 2:30 dazu.
-- **Ducking:** In Pause, Level-up und Einstellungen wird die Musik leiser. Wo OpenAL-EFX verfügbar ist, kommt ein Tiefpass dazu.
+- **Drei Stems:** `base`, `drive` und `lead` laufen sample-synchron. Sie werden nach Run-Fortschritt eingeblendet (`Game:musicTime`, etwa 26 s pro Welle plus Wellenzeit): `drive` ist ab Welle 4 voll, `lead` kommt ab Welle 6 dazu.
+- **Ducking:** Im Shop, in der Pause und in den Einstellungen wird die Musik leiser. Wo OpenAL-EFX verfügbar ist, kommt ein Tiefpass dazu.
 - **Nahtlose Loops:** Noten, Delay-, Reverb- und DC-Filter-Ausklänge laufen über das Loop-Ende zurück an den Anfang (zweiter Durchlauf). So entsteht kein hörbarer Übergang.
 - **Lautstärke:** Die Peaks der Stems summieren sich auf unter 1. Der volle Mix erreicht Peak 0,71.
 - **Laden:** Die Musik wird in einem `love.thread` gerendert (Desktop ca. 5 s, das Menü zuerst). Das Spiel startet sofort, die Musik blendet ein, sobald sie fertig ist.
@@ -206,7 +314,7 @@ Vorbereitet sind:
 - Pause-Button
 - automatische Pause bei Fokusverlust
 - kein „Beenden“-Menüpunkt auf iOS
-- schmale Bildschirme: Level-up-Karten untereinander, Zeitanzeige versetzt
+- schmale Bildschirme: Shop mit 2×2-Karten und gestapeltem Inventar, Zeitanzeige versetzt, Popups und Werteansicht passen sich an
 - Audio: Source-Pools werden erst bei Bedarf befüllt (insgesamt ca. 30 Sources), die Musik wird im Thread gerendert
 - Auf iOS läuft LuaJIT ohne JIT, das Rendern der Musik dauert dort deutlich länger. Dann `config.audio.musicSampleRate = 22050` setzen. Das halbiert Rechenzeit und Speicher.
 
@@ -214,31 +322,48 @@ Für einen Build das Projekt als `.love` packen und mit [love-android](https://g
 
 ## Test
 
-LÖVE wird für den automatischen Test nicht gebraucht, nur LuaJIT:
+LÖVE wird für die Tests nicht gebraucht, nur LuaJIT.
+
+### Unit-Tests (Wirtschaft, Shop, Inventar, Speichern)
+
+```bash
+luajit tools/test_logic.lua
+```
+
+Geprüft wird unter anderem: kein negativer oder gebrochener Kontostand, kein Doppelkauf, keine Käufe ohne freien Slot, Waffen-Limit 6, eindeutige Module, Kombinieren nur bei gleicher Stufe (nicht über Legendär), Verkauf nicht der letzten Waffe, Reroll-Kosten steigen und setzen sich nach der Welle zurück, gesperrte Angebote überleben Reroll und Welle, Würfelchip, Seltenheit steigt mit Welle und Glück, 500 Angebotsseiten ohne ungültige Angebote, Build-Vorschau mit Synergien, Speichern und Laden identisch, manipulierte Spielstände werden abgelehnt.
+
+### Spieltest mit Bot
 
 ```bash
 luajit tools/headless_test.lua [runs] [seed]
 ```
 
-Der Test stubbt die LÖVE-API und prüft jeden Zeichenaufruf auf gültige Zahlen (nil/NaN). Ein Bot spielt komplette Runden. Getestet werden außerdem:
-- Menü, Pause, Mausklick, Touch-Auswahl im Hochformat, Größenänderung, Beenden
-- Audio: Samples und Lautstärken im gültigen Bereich, Voice-Limit, Musikwechsel zwischen Menü, Spiel und Game over
-- Einstellungen: Slider per Taste und Klick, Stumm, Speichern und Neuladen
-- Grafik: alle Effekte aus (ohne Canvas) und alle auf Maximum, Shader-Uniforms gültig
+Der Test stubbt die LÖVE-API und prüft jeden Zeichenaufruf auf gültige Zahlen. Ein Bot spielt komplette Runs über 20 Wellen und nutzt im Shop die echten Eingabewege: kaufen (1–4), sperren (Klick und L), Reroll (R), kombinieren und verkaufen über Popups, Fundstücke ausrüsten oder umwandeln, Werteansicht, nächste Welle (N). Nach jeder Shop-Aktion prüft er die Run-Invarianten und dass der Spielstand auf der Platte identisch ist.
 
-Umgebungsvariablen:
+Außerdem: Fortsetzen über das Hauptmenü, Shop im Hochformat per Touch, alle sechs Waffen auf Legendär mit allen Synergien (alle Waffensounds müssen erklingen), Boss-Welle, Kisten mit vollem Inventar (keine Ersetzung, Fundstücke, dann Flux), Pause und Einstellungen, Grafik aus/an, Musikwechsel, Game over, Beenden.
 
 | Variable | Wirkung |
 |---|---|
 | `NODRAW=1` | zeichnet nur einmal pro Sekunde (schnell, gut fürs Balancing) |
-| `RANDOMPICK=1` | Bot wählt Upgrades zufällig |
-| `VERBOSE=1` | zeigt Fortschritt pro Spielminute |
+| `RANDOMPICK=1` | Bot kauft zufällig statt priorisiert |
+| `VERBOSE=1` | Zeile pro Welle: Kills, gesammeltes Flux, Bonus, niedrigste LP, Kontostand, Kampfkraft, Waffen |
 
 ## Balancing
 
-Alle Werte stehen in `src/config.lua`. Den Stand von Hand gemessen mit dem Bot (`NODRAW=1`):
+Die zentralen Stellschrauben:
 
-| Upgrade-Wahl des Bots | Ergebnis |
+| Wo | Was |
 |---|---|
-| sinnvoll priorisiert | gewinnt in 5 von 6 Runden |
-| zufällig | stirbt zwischen 5:40 und 8:20 oder gewinnt knapp |
+| `src/data/waves.lua` | Dauer, Spawn-Intervall, LP/Tempo/Schaden-Skalierung, Flux pro Kill, Bursts, Boss-Werte |
+| `config.economy` | Startkapital, Wellen- und Bossbonus, Inflation, Verkaufsquote, Reroll, Seltenheitskurven, Kategorien |
+| `src/data/weapons.lua` | Grundwerte und Stufen-Skalierung jeder Waffe |
+| `src/data/items.lua` | Attribute, Module, Spezialteile, Power-ups |
+
+Stand der Bot-Messungen (`NODRAW=1`, je ein Run pro Seed, vor der letzten Erhöhung der Boss-LP):
+
+| Bot | Ergebnis |
+|---|---|
+| priorisierte Käufe (Seeds 7, 11) | gewinnt; Kontostand spät 300–900 Flux |
+| zufällige Käufe (Seeds 3, 5) | einmal Sieg, einmal Game over in Welle 8 |
+
+Der Bot weicht sehr gut aus. Menschliche Spieler werden mehr Treffer einstecken.

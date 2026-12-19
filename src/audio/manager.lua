@@ -146,29 +146,50 @@ function Audio.play(name, opts)
     voices[#voices + 1] = { source = src, priority = priority }
 end
 
-local ENEMY_PITCH = { grunt = 1.0, runner = 1.18, tank = 0.8 }
+local ENEMY_PITCH = { grunt = 1.0, runner = 1.18, tank = 0.8, boss = 0.6 }
+local FIRE = { laser = "laser", chain = "zap", frost = "frost", cluster = "bomb", pulse = "pulse" }
+local TIER_PITCH = { 1.0, 0.94, 0.88, 0.8 } -- higher tiers sound heavier
 
 local simple = {
-    hurt = "hurt", levelup = "levelup", upgrade = "upgrade", wave = "wave",
+    hurt = "hurt", wave = "wave", wavestart = "wave",
     menu_move = "menu_move", menu_confirm = "menu_confirm", menu_back = "menu_back",
     pause = "menu_back", resume = "menu_confirm",
     start = "start", victory = "victory", gameover = "gameover",
+    buy = "buy", sell = "sell", reroll = "reroll", deny = "deny", combine = "combine",
+    crate = "crate", bossspawn = "boss", bossenrage = "boss", bossfire = "bossfire", bosssummon = "bossfire",
+    bosscharge = "bossfire", waveclear = "waveclear", shield = "shield", revive = "shield",
+    freeze = "freeze", shatter = "shatter",
 }
 
 -- Maps gameplay events to sounds.
 function Audio.event(name, arg)
-    local enemyType = type(arg) == "table" and arg.type or nil
-    if name == "shoot" then
-        Audio.play((arg and arg.count or 1) >= 3 and "shoot_multi" or "shoot")
+    arg = type(arg) == "table" and arg or {}
+    local enemyType = arg.type
+    if name == "fire" then
+        local snd = FIRE[arg.weapon]
+        if snd then Audio.play(snd, { pitch = TIER_PITCH[arg.tier or 1] }) end
     elseif name == "hit" then
-        Audio.play("hit", { pitch = ENEMY_PITCH[enemyType] or 1 })
+        if not arg.silent then Audio.play("hit", { pitch = ENEMY_PITCH[enemyType] or 1 }) end
     elseif name == "kill" then
-        if enemyType == "tank" then
-            Audio.play("explode")
+        if enemyType == "tank" or enemyType == "boss" then
+            Audio.play("explode", { pitch = enemyType == "boss" and 0.7 or 1 })
         else
             Audio.play("kill", { pitch = ENEMY_PITCH[enemyType] or 1 })
         end
-    elseif name == "pickup" then
+    elseif name == "explosion" then
+        local kind = arg.kind
+        Audio.play("blast", { pitch = kind == "bomblet" and 1.35 or kind == "wildfire" and 1.15 or 1,
+                              volume = kind == "bomblet" and 0.6 or 1 })
+    elseif name == "bosskill" then
+        Audio.play("explode", { pitch = 0.6 })
+        Audio.play("waveclear")
+    elseif name == "lock" then
+        Audio.play("lock", { pitch = arg.locked and 1 or 0.8 })
+    elseif name == "equip" then
+        Audio.play("buy", { pitch = 1.12 })
+    elseif name == "crate" then
+        Audio.play(arg.powerup and "powerup" or "crate")
+    elseif name == "flux" then
         if now - lastPickup < cfg.pickupComboWindow then
             combo = min(combo + 1, #cfg.pickupScale)
         else
@@ -249,7 +270,7 @@ function Audio.update(dt, game)
         want = nil
     end
 
-    local ducked = st == "paused" or st == "levelup" or st == "settings"
+    local ducked = st == "paused" or st == "shop" or st == "settings"
     if want == "menu" then ducked = false end
     duckTarget = ducked and cfg.music.duck or 1
     if duck < duckTarget then
@@ -282,7 +303,7 @@ function Audio.update(dt, game)
             end
 
             if tr.playing then
-                local t = name == "game" and game.time or 0
+                local t = name == "game" and game:musicTime() or 0
                 for stem, src in pairs(tr.stems) do
                     src:setVolume(settings.music * tr.gain * duck * intensity(stem, t))
                 end

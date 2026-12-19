@@ -5,7 +5,7 @@ local TWO_PI = math.pi * 2
 
 local Shapes = {}
 
-local SIDES = { triangle = 3, diamond = 4, hexagon = 6 }
+local SIDES = { triangle = 3, diamond = 4, pentagon = 5, hexagon = 6, heptagon = 7, octagon = 8, decagon = 10 }
 local scratch = {} -- reused vertex tables, one per side count
 
 local function regular(sides, x, y, r, rot)

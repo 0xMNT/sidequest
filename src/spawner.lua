@@ -1,39 +1,18 @@
--- Time-based enemy spawning. Difficulty grows with elapsed time.
-local config = require("src.config")
+-- Wave-based enemy spawning. One spawner per wave; values come from src/data/waves.lua.
 local Enemy = require("src.enemy")
 
-local cos, sin, min, floor, pi = math.cos, math.sin, math.min, math.floor, math.pi
+local cos, sin, min, pi = math.cos, math.sin, math.min, math.pi
 local random = love.math.random
-local cfg = config.spawner
 
 local Spawner = {}
 Spawner.__index = Spawner
 
-function Spawner.new()
-    return setmetatable({ timer = 0.5, burstTimer = cfg.burstEvery }, Spawner)
+function Spawner.new(def)
+    return setmetatable({ def = def, timer = 0.6, burstTimer = def.burstEvery * 0.6 }, Spawner)
 end
 
-function Spawner:interval(t)
-    local k = min(t / config.winTime, 1)
-    return cfg.startInterval * (cfg.endInterval / cfg.startInterval) ^ k
-end
-
-function Spawner:scaling(t)
-    local minutes = t / 60
-    local hp = 1 + cfg.hpGrowthPerMinute * minutes + cfg.hpGrowthQuadratic * minutes * minutes
-    return hp, 1 + cfg.speedGrowthPerMinute * minutes
-end
-
-function Spawner:phase(t)
-    local current = cfg.phases[1]
-    for _, ph in ipairs(cfg.phases) do
-        if t >= ph.time then current = ph end
-    end
-    return current
-end
-
-function Spawner:pickType(t)
-    local weights = self:phase(t).weights
+function Spawner:pickType()
+    local weights = self.def.weights
     local total = 0
     for _, w in pairs(weights) do total = total + w end
     local r = random() * total
@@ -44,35 +23,34 @@ function Spawner:pickType(t)
     return (next(weights))
 end
 
--- Returns a list of new enemies placed on a circle of `radius` around (cx, cy),
--- and true if this update spawned a burst (enemy ring).
-function Spawner:update(dt, t, count, cx, cy, radius)
+-- progress: 0..1 through the wave (spawns get denser towards the end).
+-- Returns new enemies on a circle of `radius` around (cx, cy), and true for a burst.
+function Spawner:update(dt, progress, count, cx, cy, radius)
+    local def = self.def
     local out, burst = {}, false
-    local hpScale, speedScale = self:scaling(t)
-    local cap = cfg.maxEnemies
+    local cap = def.maxEnemies
+    local interval = def.spawnInterval * (1.3 - 0.5 * min(1, progress))
 
     self.timer = self.timer - dt
     while self.timer <= 0 do
-        self.timer = self.timer + self:interval(t)
+        self.timer = self.timer + interval
         if count + #out < cap then
             local a = random() * 2 * pi
-            out[#out + 1] = Enemy.new(self:pickType(t), cx + cos(a) * radius, cy + sin(a) * radius,
-                hpScale, speedScale)
+            out[#out + 1] = Enemy.new(self:pickType(), cx + cos(a) * radius, cy + sin(a) * radius, def)
         end
     end
 
     self.burstTimer = self.burstTimer - dt
     if self.burstTimer <= 0 then
-        self.burstTimer = cfg.burstEvery
+        self.burstTimer = def.burstEvery
         burst = true
-        local n = cfg.burstSize + floor(t / 60 * cfg.burstGrowthPerMinute)
-        local typeId = self:phase(t).burst
+        local n = def.burstSize
         local offset = random() * 2 * pi
         for i = 1, n do
             if count + #out >= cap then break end
             local a = offset + i / n * 2 * pi
             local r = radius * (1 + random() * 0.1)
-            out[#out + 1] = Enemy.new(typeId, cx + cos(a) * r, cy + sin(a) * r, hpScale, speedScale)
+            out[#out + 1] = Enemy.new(def.burstType, cx + cos(a) * r, cy + sin(a) * r, def)
         end
     end
 

@@ -7,19 +7,11 @@ local sqrt, min, max, pi = math.sqrt, math.min, math.max, math.pi
 local Player = {}
 Player.__index = Player
 
-local function copy(t)
-    local c = {}
-    for k, v in pairs(t) do c[k] = v end
-    return c
-end
-
 function Player.new(x, y)
     local cfg = config.player
-    -- stats = weapon values + movement/health values; upgrades modify this table
-    local stats = copy(config.weapon)
-    stats.speed = cfg.speed
-    stats.maxHp = cfg.maxHp
-    stats.pickupRadius = cfg.pickupRadius
+    -- derived from the build (src/build.lua) via Game:refreshBuild
+    local stats = { speed = cfg.speed, maxHp = cfg.maxHp, pickupRadius = cfg.pickupRadius, regen = 0, armor = 0,
+                    range = 300 }
 
     return setmetatable({
         x = x, y = y, vx = 0, vy = 0,
@@ -28,11 +20,7 @@ function Player.new(x, y)
         hp = stats.maxHp,
         invuln = 0,
         hurtFlash = 0,
-        fireTimer = 0,
-        level = 1,
-        xp = 0,
         stats = stats,
-        upgradeLevels = {},
     }, Player)
 end
 
@@ -56,16 +44,18 @@ function Player:update(dt, mx, my)
 
     self.invuln = max(0, self.invuln - dt)
     self.hurtFlash = max(0, self.hurtFlash - dt)
-    self.fireTimer = self.fireTimer - dt
 end
 
--- Returns true if the damage was applied (not blocked by invulnerability).
+-- Returns the damage dealt after armor, or false if blocked by invulnerability.
+-- Armor subtracts flat damage but never more than 75 %.
 function Player:takeDamage(amount)
     if self.invuln > 0 then return false end
+    amount = math.floor(max(amount * 0.25, amount - (self.stats.armor or 0)) + 0.5)
+    amount = max(1, amount)
     self.hp = max(0, self.hp - amount)
     self.invuln = config.player.invulnTime
     self.hurtFlash = 0.25
-    return true
+    return amount
 end
 
 function Player:heal(amount)

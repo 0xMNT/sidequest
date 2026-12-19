@@ -10,17 +10,19 @@ local DEADZONE = 0.2
 -- Scancodes keep WASD on the same physical keys on QWERTZ/AZERTY layouts.
 local scancodeActions = {
     w = "up", a = "left", s = "down", d = "right",
-    ["1"] = "choice1", ["2"] = "choice2", ["3"] = "choice3",
+    ["1"] = "choice1", ["2"] = "choice2", ["3"] = "choice3", ["4"] = "choice4",
 }
 local keyActions = {
     up = "up", down = "down", left = "left", right = "right",
     ["return"] = "confirm", kpenter = "confirm", space = "confirm",
     escape = "pause", p = "pause", backspace = "back",
-    kp1 = "choice1", kp2 = "choice2", kp3 = "choice3",
+    kp1 = "choice1", kp2 = "choice2", kp3 = "choice3", kp4 = "choice4",
+    r = "reroll", l = "lock", tab = "stats", n = "next",
 }
 local gamepadActions = {
     dpup = "up", dpdown = "down", dpleft = "left", dpright = "right",
     a = "confirm", b = "back", start = "pause", back = "pause",
+    x = "lock", y = "reroll", leftshoulder = "stats", rightshoulder = "next",
 }
 
 Input.touch = nil -- active joystick: { id, ox, oy, x, y }

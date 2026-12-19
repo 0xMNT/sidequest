@@ -25,9 +25,9 @@ local function toVirtual(x, y)
     return x / scale, y / scale
 end
 
-local function pointerPressed(x, y)
+local function pointerPressed(x, y, alt)
     local hit = UI.hitTest(game, x, y)
-    if hit then game:pointerSelect(hit) end
+    if hit then game:pointerSelect(hit, alt) end
     return hit ~= nil
 end
 
@@ -106,8 +106,9 @@ function love.gamepadpressed(_, button)
 end
 
 function love.mousepressed(x, y, button, istouch)
-    if istouch or button ~= 1 then return end -- touches are handled in touchpressed
-    pointerPressed(toVirtual(x, y))
+    if istouch or (button ~= 1 and button ~= 2) then return end -- touches are handled in touchpressed
+    local vx, vy = toVirtual(x, y)
+    pointerPressed(vx, vy, button == 2) -- right click: lock offers
 end
 
 function love.mousemoved(x, y, _, _, istouch)
