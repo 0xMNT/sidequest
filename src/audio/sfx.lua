@@ -90,42 +90,52 @@ recipes.wave = function(sr)
     return b, n
 end
 
--- Menu sounds: soft triangle blips.
+-- Menu sounds: soft, rounded "glass bead" ticks with a short room tail.
 recipes.menu_move = function(sr)
-    local b, n = new(sr, 0.07)
-    note(b, sr, 0, { wave = "tri", freq = mtof(76), a = 0.001, d = 0.025, r = 0.02, gain = 0.5,
-        filter = { kind = "lp", cutoff = 3000 } })
+    local b, n = new(sr, 0.16)
+    note(b, sr, 0, { wave = "sine", freq = mtof(81), a = 0.002, d = 0.035, r = 0.03, gain = 0.42,
+        fm = { ratio = 2.0, index = 0.6, decay = 0.015 } })
+    note(b, sr, 0, { wave = "tri", freq = mtof(69), a = 0.002, d = 0.03, r = 0.02, gain = 0.18,
+        filter = { kind = "lp", cutoff = 1800 } })
+    Synth.reverb(b, n, sr, 0.16, 0.6, 0.5)
     return b, n
 end
 
 recipes.menu_confirm = function(sr)
-    local b, n = new(sr, 0.22)
-    note(b, sr, 0, { wave = "tri", freq = mtof(76), a = 0.001, d = 0.04, r = 0.03, gain = 0.45 })
-    note(b, sr, floor(0.055 * sr), { wave = "tri", freq = mtof(83), a = 0.001, d = 0.08, r = 0.06, gain = 0.5 })
-    note(b, sr, floor(0.055 * sr), { wave = "sine", freq = mtof(95), a = 0.001, d = 0.05, r = 0.04, gain = 0.12 })
+    local b, n = new(sr, 0.42)
+    note(b, sr, 0, { wave = "sine", freq = mtof(76), a = 0.002, d = 0.06, r = 0.05, gain = 0.38,
+        fm = { ratio = 2.0, index = 0.8, decay = 0.03 } })
+    note(b, sr, floor(0.06 * sr), { wave = "sine", freq = mtof(83), a = 0.002, d = 0.12, r = 0.1, gain = 0.4,
+        fm = { ratio = 2.0, index = 0.8, decay = 0.05 } })
+    note(b, sr, floor(0.06 * sr), { wave = "tri", freq = mtof(88), a = 0.004, d = 0.1, r = 0.1, gain = 0.1,
+        filter = { kind = "lp", cutoff = 2600 } })
+    Synth.reverb(b, n, sr, 0.22, 0.7, 0.45)
     return b, n
 end
 
 recipes.menu_back = function(sr)
-    local b, n = new(sr, 0.2)
-    note(b, sr, 0, { wave = "tri", freq = mtof(83), a = 0.001, d = 0.04, r = 0.03, gain = 0.45 })
-    note(b, sr, floor(0.055 * sr), { wave = "tri", freq = mtof(76), a = 0.001, d = 0.07, r = 0.05, gain = 0.45 })
+    local b, n = new(sr, 0.36)
+    note(b, sr, 0, { wave = "sine", freq = mtof(83), a = 0.002, d = 0.05, r = 0.04, gain = 0.36,
+        fm = { ratio = 2.0, index = 0.6, decay = 0.03 } })
+    note(b, sr, floor(0.06 * sr), { wave = "sine", freq = mtof(76), a = 0.002, d = 0.09, r = 0.08, gain = 0.34,
+        fm = { ratio = 2.0, index = 0.5, decay = 0.04 } })
+    Synth.reverb(b, n, sr, 0.2, 0.7, 0.45)
     return b, n
 end
 
--- Game start: filtered noise riser into a wide A minor stab with a kick.
+-- Game start: soft airy swell into a warm A minor chord with a round low thump.
 recipes.start = function(sr)
     local b, n = new(sr, 1.8)
     local hit = floor(0.55 * sr)
-    note(b, sr, 0, { wave = "noise", a = 0.5, d = 0.1, s = 1, dur = 0.55, r = 0.02, gain = 0.25,
+    note(b, sr, 0, { wave = "noise", a = 0.5, d = 0.1, s = 1, dur = 0.55, r = 0.08, gain = 0.12,
         filter = { kind = "bp", cutoff = 300, q = 2.0 }, seed = 51 })
     note(b, sr, 0, { wave = "saw", detune = { -10, 10 }, freq = mtof(45), freqEnd = mtof(57), glide = 0.55,
         a = 0.4, d = 0.2, s = 1, dur = 0.55, r = 0.03, gain = 0.15, filter = { kind = "lp", cutoff = 600 } })
     for _, m in ipairs({ 57, 64, 69, 72, 76 }) do
-        note(b, sr, hit, { wave = "saw", detune = { -9, 9 }, freq = mtof(m), a = 0.004, d = 0.35, s = 0.25, dur = 0.4, r = 0.5,
-            gain = 0.12, filter = { kind = "lp", cutoff = 900, env = 3500, envDecay = 0.12, q = 1.0 } })
+        note(b, sr, hit, { wave = "saw", detune = { -9, 9 }, freq = mtof(m), a = 0.03, d = 0.4, s = 0.3, dur = 0.45, r = 0.6,
+            gain = 0.1, filter = { kind = "lp", cutoff = 700, env = 1800, envDecay = 0.2, q = 0.8 } })
     end
-    note(b, sr, hit, { wave = "sine", freq = 150, freqEnd = 45, glide = 0.09, a = 0.001, d = 0.3, r = 0.05, gain = 0.8 })
+    note(b, sr, hit, { wave = "sine", freq = 120, freqEnd = 45, glide = 0.12, a = 0.004, d = 0.3, r = 0.08, gain = 0.5 })
     Synth.delay(b, n, sr, 0.27, 0.3, 0.3, 0.4)
     Synth.reverb(b, n, sr, 0.3, 0.84, 0.3)
     return b, n

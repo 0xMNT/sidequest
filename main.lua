@@ -8,6 +8,7 @@ local Audio = require("src.audio.manager")
 local Settings = require("src.settings")
 local FX = require("src.fx")
 local Post = require("src.post")
+local Menu = require("src.menu")
 
 local game
 local settings
@@ -34,13 +35,15 @@ end
 function love.load()
     love.graphics.setDefaultFilter("linear", "linear")
     love.graphics.setLineStyle("smooth")
-    local os = love.system.getOS()
+    local platform = love.system.getOS()
     settings = Settings.load(config.settingsDefaults)
-    game = Game.new({ canQuit = os ~= "iOS" and os ~= "Web", settings = settings })
+    game = Game.new({ canQuit = platform ~= "iOS" and platform ~= "Web", settings = settings })
     FX.setSettings(settings)
     Post.init()
+    Menu.load()
     updateScale()
     Audio.load(settings)
+    if os.getenv("NEON_SHOTS") then require("tools.shots")(function() return game end) end
 end
 
 function love.resize()
@@ -60,6 +63,7 @@ function love.update(dt)
             Audio.event(ev.name, ev.arg)
             FX.event(ev.name, ev.arg)
             UI.event(ev.name, ev.arg)
+            Menu.event(ev.name, game)
         end
     end
     game.events = {}
@@ -70,6 +74,7 @@ function love.update(dt)
     Audio.update(dt, game)
     FX.update(dt, game)
     UI.update(dt, game)
+    Menu.update(dt, game, settings)
     if game.state ~= "playing" then Input.clearTouch() end
     if game.quitRequested then love.event.quit() end
 end
@@ -77,11 +82,14 @@ end
 function love.draw()
     local lg = love.graphics
     Post.begin(settings)
-    Post.background(game, FX, scale, settings)
-    lg.push()
-    lg.scale(scale)
-    Render.draw(game, FX, settings)
-    lg.pop()
+    if not Menu.covering() then
+        Post.background(game, FX, scale, settings)
+        lg.push()
+        lg.scale(scale)
+        Render.draw(game, FX, settings)
+        lg.pop()
+    end
+    Menu.drawScene(game, scale, settings) -- menu backdrop and motif (also fades out into the game)
     Post.bloomPass(settings) -- glow from the world only, UI stays crisp
     lg.push()
     lg.scale(scale)

@@ -310,11 +310,11 @@ test("preview announces synergies and combines", function()
     Inventory.addWeapon(run.inv, "frost", 1)
     offer(run, 1, "weapon", "cluster", 1, 30)
     local found = false
-    for _, l in ipairs(Shop.preview(run, 1)) do if l:find("Zersplittern") then found = true end end
+    for _, l in ipairs(Shop.preview(run, 1)) do if l:find("Shatter") then found = true end end
     assert(found, "synergy line")
     offer(run, 2, "weapon", "frost", 1, 30)
     found = false
-    for _, l in ipairs(Shop.preview(run, 2)) do if l:find("Kombinierbar") then found = true end end
+    for _, l in ipairs(Shop.preview(run, 2)) do if l:find("Combines") then found = true end end
     assert(found, "combine line")
 end)
 

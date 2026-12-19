@@ -263,7 +263,7 @@ function Shop.preview(run, i)
     if o.category == "weapon" then
         for _, w in ipairs(run.inv.weapons) do
             if w.type == o.id and w.tier == o.rarity and o.rarity < 4 then
-                lines[#lines + 1] = "Kombinierbar mit vorhandener Waffe"
+                lines[#lines + 1] = "Combines with an owned weapon"
                 break
             end
         end

@@ -108,6 +108,9 @@ function Font.new(k)
     return font
 end
 
+-- Bitmap rows of a glyph ("#" = dot), for geometry built from the font (logo).
+function Font.glyph(ch) return G[ch] end
+
 local UPPER = { ["ä"] = "Ä", ["ö"] = "Ö", ["ü"] = "Ü", ["ß"] = "SS", ["–"] = "-", ["—"] = "-" }
 
 -- Uppercase incl. German umlauts; the font only has capitals.

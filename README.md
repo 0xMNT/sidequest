@@ -2,7 +2,9 @@
 
 Ein wellenbasiertes 2D-Action-Roguelite mit [LÖVE](https://love2d.org/) und Lua.
 Überstehe 20 Wellen und vier Bosse. Zwischen den Wellen baust du im Shop mit der Währung **Flux** deinen Build: Waffen, Waffen-Upgrades, Module, Attribute und Spezialteile.
-Die Grafik besteht nur aus geometrischen Formen, Neonfarben und Partikeln. Soundeffekte und Musik werden prozedural erzeugt. Es gibt keine externen Assets.
+Die Grafik besteht nur aus geometrischen Formen, Neonfarben und Partikeln. Soundeffekte werden zur Laufzeit synthetisiert. Der Soundtrack ist eine eigene Komposition, die das Skript `tools/render_music.lua` offline als OGG rendert. Es gibt keine fremden Assets oder Samples.
+
+Die Texte im Spiel sind auf Englisch.
 
 ## Installation und Start
 
@@ -16,6 +18,12 @@ Die Grafik besteht nur aus geometrischen Formen, Neonfarben und Partikeln. Sound
    ```bash
    love .
    ```
+
+## Hauptmenü
+
+- **Play** startet einen Run. Gibt es einen Spielstand, öffnet „Play“ eine zweite Seite mit **Continue · Wave N** und **New Run**.
+- **Settings** enthält Audio, Grafik und die Seite **Controls** mit allen Belegungen für Tastatur, Controller und Touch. Die Steuerungshinweise stehen nicht mehr im Hauptmenü.
+- **Quit** (nicht auf iOS).
 
 ## Steuerung
 
@@ -140,7 +148,7 @@ Eine gefundene Waffe oder ein Modul wird ausgerüstet, wenn ein Slot frei ist. S
 
 ### Speichern
 
-Der Run wird beim Öffnen des Shops und nach jeder Shop-Transaktion gespeichert (`run.lua` im LÖVE-Speicherordner). Im Hauptmenü erscheint dann „Fortsetzen · Welle N“. Fortgesetzt wird im Shop vor dieser Welle. Ein Abbruch mitten in der Welle setzt also auf den Stand davor zurück. Nach Sieg oder Game over wird der Spielstand gelöscht.
+Der Run wird beim Öffnen des Shops und nach jeder Shop-Transaktion gespeichert (`run.lua` im LÖVE-Speicherordner). Im Hauptmenü öffnet „Play“ dann eine Seite mit „Continue · Wave N“ und „New Run“. Fortgesetzt wird im Shop vor dieser Welle. Ein Abbruch mitten in der Welle setzt also auf den Stand davor zurück. Nach Sieg oder Game over wird der Spielstand gelöscht.
 
 Der Spielstand wird in einer leeren Umgebung geladen (kein Code-Zugriff) und vollständig validiert: Slots, Stufen, eindeutige Module, Angebote, keine negativen oder gebrochenen Flux-Werte. Ein ungültiger Spielstand wird ignoriert.
 
@@ -168,7 +176,9 @@ src/projectile.lua     Geschosse (Frost, Eissplitter)
 src/spawner.lua        Spawnen pro Welle
 src/input.lua          Tastatur, Gamepad, Touch-Joystick → Bewegungsvektor und abstrakte Aktionen
 src/render.lua         Welt: Staub, Kisten, Flux, Gegner, Waffeneffekte, Geschosse, Spieler, Partikel
-src/ui.lua             HUD, Menüs, Shop, Inventar, Popups, Werteansicht, Treffertests für Maus/Touch
+src/ui.lua             HUD, Pause/Ende, Einstellungen, Shop, Inventar, Popups, Werteansicht, Treffertests
+src/menu.lua           Hauptmenü: Hintergrund, Motiv, Titel, Übergänge, Button-Widget
+src/typo.lua           Schriften: Pixelschrift und TrueType, gemeinsame Text-API
 src/fx.lua             Visuelle Effekte aus Gameplay-Events
 src/post.lua           Hintergrund-Shader und Postprocessing (Bloom, CRT)
 src/shaders.lua        GLSL-Quellen (GLSL ES 1.00 kompatibel)
@@ -176,10 +186,14 @@ src/font.lua           Prozedurale Pixelschrift (ImageFont aus Bitmaps im Code)
 src/tween.lua          Springs und Easing
 src/shapes.lua         Neon-Formen für render.lua und ui.lua
 src/settings.lua       Einstellungen dauerhaft speichern (settings.txt)
-src/audio/             Synthese, Sounddesign, Musik, Wiedergabe (siehe Audio)
+src/audio/             Synthese und Sounddesign der Effekte, Wiedergabe (siehe Audio)
+assets/music/          Soundtrack (OGG, gerendert von tools/render_music.lua)
 tools/test_logic.lua   Unit-Tests für Wirtschaft, Shop, Inventar und Speichern
 tools/headless_test.lua  Automatischer Spieltest ohne LÖVE mit Bot
-tools/export_audio.lua   Exportiert alle Sounds und Musik-Stems als WAV
+tools/export_audio.lua   Exportiert alle Soundeffekte als WAV
+tools/render_music.lua   Komposition und Offline-Rendering des Soundtracks (tools/music/dsp.lua)
+tools/check_music.lua    Prüft Loop-Länge, Naht und Pegel der OGG-Dateien
+tools/shots.lua          Screenshot-Durchlauf im echten LÖVE (NEON_SHOTS=1 love .)
 tools/check_shaders.lua  Kompiliert alle Shader mit glslangValidator
 ```
 
@@ -198,8 +212,35 @@ tools/check_shaders.lua  Kompiliert alle Shader mit glslangValidator
 ### Stil
 
 - **Palette** (`config.colors`): tiefes Indigo als Grund, Cyan für den Spieler, warme Farben für Gegner, Gold für Flux, Magenta für Bosse und Akzente. Jedes Element hat eine eigene Farbe (Feuer orange, Blitz blassblau, Eis hellcyan, Explosion gold, Energie violett, Kinetik grün).
-- **Typografie:** eine eigene 5×7-Pixelschrift, als Bitmaps im Code definiert (`src/font.lua`). Sie wird zur Laufzeit als `ImageFont` erzeugt. Die Punkte rasten auf ganze Bildschirmpixel ein, so bleibt die Schrift bei jeder Auflösung scharf.
-- **Panels:** mit abgeschrägten Ecken, statt runder.
+- **Typografie** (`src/typo.lua`): zwei Schriftfamilien ohne Asset-Dateien.
+  - Für Titel, Überschriften und große Zahlen gibt es eine eigene 5×7-Pixelschrift (`src/font.lua`). Sie ist als Bitmaps im Code definiert. Die Punkte rasten auf ganze Bildschirmpixel ein.
+  - Für Fließtext, Buttons und kleine Texte dient die eingebaute TrueType-Schrift von LÖVE (Bitstream Vera Sans). Sie ist ruhiger und auch klein gut lesbar.
+  - Bei beiden Schriften ist `y` die Oberkante der Großbuchstaben, damit Layouts beide mischen können.
+- **Panels:** Shop-Karten und Slots haben abgeschrägte Ecken. Menü-Buttons und Einstellungen sind abgerundet.
+
+### Hauptmenü (`src/menu.lua`)
+
+- **Hintergrund-Shader** (`S.menu`):
+  - langsam fließende, domänen-verzerrte Farbverläufe in Violett, Blau und Türkis
+  - feine Konturwellen, ein atmender Lichthof hinter dem Motiv und gelegentliche Lichtimpulse
+  - Vignette, eine langsam rollende Helligkeitswelle und dezentes Film Grain
+  - Bei niedrigen Partikel- und Bloom-Werten rechnet der Shader mit weniger Noise-Oktaven.
+- **Motiv:** ein schwebender Energiekern.
+  - Aufbau: eine Sechseck-Hülle mit Facetten, ein gegenläufig drehendes Dreieck und ein pulsierender Kern.
+  - Drei geneigte Umlaufbahnen tragen Satelliten mit Leuchtspuren. Satelliten hinter dem Kern sind dunkler und kleiner.
+  - Alle paar Sekunden sendet der Kern einen Lichtimpuls aus.
+- **Atmosphäre:** schwebende, langsam rotierende geometrische Formen in drei Tiefenebenen und aufsteigender Staub. Dazu kommt eine Parallaxe nach Mausposition mit langsamer Eigenbewegung.
+- **Titel:** Pixelschrift in Cyan mit Wellenbewegung pro Buchstabe und leichtem Magenta/Cyan-Versatz. Die Buchstaben fallen beim Start einzeln ein.
+- **Buttons:**
+  - Aufbau: gefüllte, abgerundete Flächen mit Lippe (Tiefe), weichem Schatten und Glanzverlauf.
+  - Nur der fokussierte Button leuchtet. Er federt größer, und ein Pfeil links markiert ihn, damit der Fokus bei Controller-Bedienung klar ist.
+  - „Play“ ist als Primäraktion türkis. Bestätigen drückt den Button sichtbar ein.
+  - Pause, Game over und Einstellungen nutzen dasselbe Widget.
+- **Übergänge:**
+  - Beim Start blendet der Hintergrund aus Schwarz ein. Danach erscheint das Motiv mit Federung, der Titel fällt ein, und die Buttons folgen versetzt.
+  - Zu den Einstellungen tritt das Motiv zurück, der Titel weicht nach oben aus, und die Einstellungskarte gleitet herein.
+  - Bei „Play“ fliegt der Kern zur Bildmitte und schrumpft zum Spielerschiff, während der Menühintergrund in die Spielwelt überblendet.
+- **Layout:** Im Querformat stehen Titel und Buttons links, das Motiv rechts. Im Hochformat ist alles zentriert und untereinander.
 
 ### Hintergrund und Postprocessing
 
@@ -208,7 +249,7 @@ tools/check_shaders.lua  Kompiliert alle Shader mit glslangValidator
 | Hintergrund-Shader | Farbverlauf, langsam treibender Nebel mit Parallax, Welt-Raster, Vignette. Am Wellenende läuft ein Lichtring durch das Raster. |
 | Parallax-Staub | drei Sternenebenen mit unterschiedlicher Tiefe, leichtes Funkeln |
 | Bloom | Bright Pass und Gauß-Blur in 1/4-Auflösung (günstig auf Mobile). Er wirkt nur auf die Welt, die UI bleibt scharf. |
-| CRT | Scanlines, Film Grain, leichte chromatische Aberration am Rand, Vignette |
+| CRT | Scanlines, Film Grain, sehr leichte chromatische Aberration am Rand, Vignette |
 | Flash | additive Farbblitze bei Treffer, Wellenstart, Wellenende, Boss, Schockwelle, Sieg und Game over |
 
 Sind CRT und Bloom auf 0 %, werden keine Canvases genutzt. Das ist der günstigste Pfad für schwache Geräte. Kompiliert ein Shader nicht, wird nur dieser Effekt ausgelassen.
@@ -229,11 +270,13 @@ Sind CRT und Bloom auf 0 %, werden keine Canvases genutzt. Das ist der günstigs
 
 ### Grafikoptionen
 
-Im Einstellungsmenü unter „Grafik“, je 0–100 % und gespeichert:
-- CRT-Effekte
+In den Einstellungen unter „Graphics“, je 0–100 % und gespeichert:
+- Screen Effects (CRT: Scanlines, Grain, Aberration)
 - Bloom
 - Screen Shake
-- Partikel (steuert auch Sterne, Nebel-Detail und das Partikellimit)
+- Particles (steuert auch Sterne, Nebel-Detail, das Partikellimit, die Formen und den Staub im Menü)
+
+Für schwache Hardware: Screen Effects und Bloom auf 0 % schalten nur die Canvases ab. Particles reduziert außerdem die Noise-Oktaven des Menü-Shaders.
 
 ### Performance
 
@@ -255,17 +298,19 @@ Das kompiliert alle Shader mit `glslangValidator` unter einem LÖVE-ähnlichen H
 
 | Schicht | Datei | Aufgabe |
 |---|---|---|
-| Synthese | `src/audio/synth.lua` | DSP auf Float-Puffern: Oszillatoren (Sinus, Dreieck, Sägezahn und Puls mit PolyBLEP-Antialiasing), Noise, ADSR, FM, Zero-Delay-Feedback-Filter, Delay, Reverb, Sättigung, Mastering |
-| Sounddesign | `src/audio/sfx.lua`, `src/audio/music.lua` | Rezepte der Effekte, Komposition als Daten (Akkorde, Melodien, Patterns) |
-| Wiedergabe | `src/audio/manager.lua` | Source-Pools, Voice-Limit, Musik-Crossfade, Intensität |
-| Konfiguration | `config.audio` in `src/config.lua` | Lautstärken, Pools, Mindestabstände, Prioritäten, Intensitätskurven |
+| Synthese | `src/audio/synth.lua` | DSP für die Soundeffekte: Oszillatoren mit PolyBLEP, Noise, ADSR, FM, Filter, Delay, Reverb, Mastering |
+| Sounddesign | `src/audio/sfx.lua` | Rezepte der Effekte |
+| Soundtrack | `tools/render_music.lua`, `tools/music/dsp.lua` | Offline-Komposition und Stereo-DSP, rendert nach `assets/music/*.ogg` |
+| Wiedergabe | `src/audio/manager.lua` | Source-Pools, Voice-Limit, Musik-Streaming, Crossfades, Schichten |
+| Konfiguration | `config.audio` in `src/config.lua` | Lautstärken, Pools, Prioritäten, Musik-Tracks, Fades, Schichtkurven |
 
 Die Spiellogik ruft nie Audio auf. `game.lua` erzeugt Events wie `fire`, `hit`, `kill`, `explosion`, `flux`, `buy` oder `wavestart`. `main.lua` reicht sie an `Audio.event` weiter. Der Manager liest den Spielzustand nur, um Track, Intensität und Ducking zu bestimmen.
 
 ### Soundeffekte
 
 - Alle Effekte werden beim Start einmal gerendert (ca. 0,3 s) und als `SoundData` gecacht.
-- Der Tonvorrat ist A-Moll/A-Dur, wie die Musik.
+- Der Tonvorrat der Effekte ist A-Moll/A-Dur.
+- **Menü:** weiche, runde „Glasperlen“-Ticks mit kurzem Raum (Navigation, Bestätigen, Zurück). Der Startsound ist eine luftige Schwellung in einen warmen Akkord.
 - **Waffen:** je ein eigener Sound: Laser (zischender Sägezahn-Sweep), Kettenblitz (FM-Brummen mit Knistern), Frost (gläserner Ping), Cluster (Mörser-„Thoonk“ und Explosion, Bomblets heller), Puls (tiefes Wummern). Höhere Waffenstufen klingen tiefer. Dazu Einfrieren (Kristallknacken) und Zersplittern (Glasbruch).
 - **Gegner:** Treffer und Tod klingen je Gegnertyp anders hoch. Sechsecke und Bosse explodieren hörbar größer.
 - **Flux:** aufeinanderfolgende Pickups steigen eine pentatonische Leiter hinauf (Combo).
@@ -280,22 +325,48 @@ Gegen Lautstärkespitzen und Clipping:
 
 ### Musik
 
-- **Hauptmenü:** 80 BPM, ruhiger Ambient-Synthwave mit Septakkorden, Arpeggio mit Echo, FM-Glocken und Reverb.
-- **Gameplay:** 112 BPM, Synthwave/Chiptune mit Oktav-Bass, Sidechain-Pad, Drums mit Fills, Puls-Arpeggio und Chiptune-Lead.
-- **Drei Stems:** `base`, `drive` und `lead` laufen sample-synchron. Sie werden nach Run-Fortschritt eingeblendet (`Game:musicTime`, etwa 26 s pro Welle plus Wellenzeit): `drive` ist ab Welle 4 voll, `lead` kommt ab Welle 6 dazu.
-- **Ducking:** Im Shop, in der Pause und in den Einstellungen wird die Musik leiser. Wo OpenAL-EFX verfügbar ist, kommt ein Tiefpass dazu.
-- **Nahtlose Loops:** Noten, Delay-, Reverb- und DC-Filter-Ausklänge laufen über das Loop-Ende zurück an den Anfang (zweiter Durchlauf). So entsteht kein hörbarer Übergang.
-- **Lautstärke:** Die Peaks der Stems summieren sich auf unter 1. Der volle Mix erreicht Peak 0,71.
-- **Laden:** Die Musik wird in einem `love.thread` gerendert (Desktop ca. 5 s, das Menü zuerst). Das Spiel startet sofort, die Musik blendet ein, sobald sie fertig ist.
-- **Speicher:** ca. 11 MB (16 Bit, Mono, 44,1 kHz).
+Eigene Komposition in D-Moll mit phrygischen Farben. Sie verbindet Dark und Space Ambient mit hypnotischen elektronischen Schichten. Als Inspiration für Atmosphäre und Klang dienten die drei Referenzen: Blade-Runner-artige Ambience, Space-Ambient-Mix und Dark-Ambient-Soundfield. Melodien oder Aufnahmen wurden nicht übernommen. Alles ist synthetisiert, es gibt keine Samples.
+
+| Zustand | Datei(en) | Musik |
+|---|---|---|
+| Hauptmenü, Einstellungen, Sieg | `menu_main.ogg` (96 s Loop) | Tiefe Drones, langsame Akkordflächen im CS-80-Stil mit Filterblüte, ein spärliches Glasmotiv mit Ping-Pong-Echo, ein ferner Brass-Swell, ein langsamer Sub-Herzschlag, Regen und Wind, langer Hall (9 s) |
+| Wellen | `game_ambient/pulse/bass/seq.ogg` (80 s, 96 BPM, synchron) | Vier Schichten, nach Run-Fortschritt gemischt (siehe unten) |
+| Shop | `game_ambient.ogg` | Nur die Ambient-Schicht des Wellen-Stücks, ohne Rhythmus. Die anderen Schichten laufen synchron weiter und kommen mit der nächsten Welle zurück. |
+| Bosswelle | `boss_main.ogg` (40 s Loop) | Schwere Drums, verzerrtes Ostinato, dissonante Brass-Stabs, ein Tremolo-Cluster in kleinen Sekunden, Riser |
+| Game over | `gameover_main.ogg` (26 s, einmalig) | Sinkende Akkorde und fallende Glastöne, die in einem langen Hall ausklingen |
+
+**Schichten der Wellen-Musik** (`config.audio.music.layers`, nach Welle − 1 + Wellenfortschritt):
+
+| Schicht | Inhalt | Einsatz |
+|---|---|---|
+| `ambient` | Drone, dunkle Pads, Luft, vereinzelte Glastöne | immer |
+| `pulse` | weicher Four-on-the-floor-Puls, Offbeat-Pulsbass, leiser Shaker | ab Welle 1 (60 %), voll ab Welle 3 |
+| `bass` | warmer, leicht verzerrter 16tel-Bass mit Oktav- und Quintsprüngen | ab Welle 3, voll ab Welle 9 |
+| `seq` | dunkle Pluck-Sequenz mit Delay, Industrial-Drums (Snare mit Metallring, Hats, Clanks, Tom-Fills), zurückhaltendes Brass-Motiv in der zweiten Hälfte | ab Welle 6, voll ab Welle 13 |
+
+- **Klang:** Stereo, 44,1 kHz.
+  - Unison-Sägezähne liegen breit im Stereobild, dazu kommen analoger Drift und spätes Vibrato.
+  - Die Filter sind Vierpol-Tiefpässe mit Hüllkurve. Bässe gehen durch eine Sättigung.
+  - Als Hall dient ein 8-Kanal-FDN mit Diffusion und Dämpfung, dazu Ping-Pong-Delays.
+- **Übergänge:**
+  - Tracks blenden über etwa 2,5–3 s ineinander. Die Menümusik klingt beim Spielstart langsam aus.
+  - Schichten gleiten mit 0,35 pro Sekunde, nichts startet oder stoppt abrupt.
+  - Pause und Einstellungen senken die Musik ab, mit Tiefpass, wo OpenAL-EFX verfügbar ist.
+- **Nahtlose Loops:**
+  - Noten laufen über das Loop-Ende an den Anfang weiter. Delays und Hall rechnen zwei Durchläufe.
+  - Durchgehende Schichten wie Drones und Rauschen werden per Equal-Power-Crossfade in sich selbst geblendet.
+  - Die OGG-Dateien dekodieren sampelgenau auf die Loop-Länge (`tools/check_music.lua` prüft Länge und Naht).
+- **Streaming:** Alle Tracks werden als `"stream"`-Sources geladen und starten sampelsynchron. Gestoppt werden sie erst, wenn ihr Pegel 0 ist. Es gibt keine Musiksynthese mehr beim Start. Das spart mehrere Sekunden CPU, was besonders auf Mobilgeräten zählt.
+- **Größe:** ca. 6,5 MB (Vorbis q4).
+- **Neu rendern:** `luajit tools/render_music.lua [menu|game|boss|gameover]` braucht ffmpeg mit libvorbis. Danach prüft `luajit tools/check_music.lua` Länge, Naht und Pegel.
 
 ### Einstellungen
 
-Im Hauptmenü und im Pausenmenü unter „Einstellungen“ (Audio):
-- Master-Lautstärke
-- Musik
-- Soundeffekte
-- Stumm
+Im Hauptmenü und im Pausenmenü unter „Settings“ (Audio):
+- Master Volume
+- Music
+- Sound Effects
+- Mute
 
 Änderungen wirken sofort. Sie werden in `settings.txt` im LÖVE-Speicherordner gespeichert (Linux: `~/.local/share/love/neon-survivor/`).
 
@@ -305,7 +376,7 @@ Im Hauptmenü und im Pausenmenü unter „Einstellungen“ (Audio):
 luajit tools/export_audio.lua audio_export
 ```
 
-Das schreibt alle Effekte, alle Musik-Stems (je zwei Loops, um die Nahtstelle zu prüfen) und den vollen Gameplay-Mix als WAV-Dateien.
+Das schreibt alle Soundeffekte als WAV-Dateien. Die Musik liegt fertig in `assets/music/`.
 
 ### Mobile (Android/iOS)
 
@@ -315,8 +386,8 @@ Vorbereitet sind:
 - automatische Pause bei Fokusverlust
 - kein „Beenden“-Menüpunkt auf iOS
 - schmale Bildschirme: Shop mit 2×2-Karten und gestapeltem Inventar, Zeitanzeige versetzt, Popups und Werteansicht passen sich an
-- Audio: Source-Pools werden erst bei Bedarf befüllt (insgesamt ca. 30 Sources), die Musik wird im Thread gerendert
-- Auf iOS läuft LuaJIT ohne JIT, das Rendern der Musik dauert dort deutlich länger. Dann `config.audio.musicSampleRate = 22050` setzen. Das halbiert Rechenzeit und Speicher.
+- Audio: Source-Pools werden erst bei Bedarf befüllt (insgesamt ca. 30 Sources). Die Musik wird gestreamt, im Spiel laufen bis zu vier Stems gleichzeitig, bei Crossfades kurz bis zu sechs.
+- Das Hauptmenü funktioniert per Touch: große Buttons, Hochformat-Layout, keine Hover-Abhängigkeit.
 
 Für einen Build das Projekt als `.love` packen und mit [love-android](https://github.com/love2d/love-android) bzw. dem iOS-Xcode-Projekt von LÖVE bauen.
 
@@ -340,7 +411,16 @@ luajit tools/headless_test.lua [runs] [seed]
 
 Der Test stubbt die LÖVE-API und prüft jeden Zeichenaufruf auf gültige Zahlen. Ein Bot spielt komplette Runs über 20 Wellen und nutzt im Shop die echten Eingabewege: kaufen (1–4), sperren (Klick und L), Reroll (R), kombinieren und verkaufen über Popups, Fundstücke ausrüsten oder umwandeln, Werteansicht, nächste Welle (N). Nach jeder Shop-Aktion prüft er die Run-Invarianten und dass der Spielstand auf der Platte identisch ist.
 
-Außerdem: Fortsetzen über das Hauptmenü, Shop im Hochformat per Touch, alle sechs Waffen auf Legendär mit allen Synergien (alle Waffensounds müssen erklingen), Boss-Welle, Kisten mit vollem Inventar (keine Ersetzung, Fundstücke, dann Flux), Pause und Einstellungen, Grafik aus/an, Musikwechsel, Game over, Beenden.
+Außerdem: Hauptmenü per Klick auf die echte Button-Position, Übergang ins Spiel, Seite „Controls“, Fortsetzen über die „Play“-Seite, Shop im Hochformat per Touch, alle sechs Waffen auf Legendär mit allen Synergien (alle Waffensounds müssen erklingen), Boss-Welle, Kisten mit vollem Inventar (keine Ersetzung, Fundstücke, dann Flux), Pause und Einstellungen, Grafik aus/an, Game over, Beenden. Musik: Menü-Track, sanfter Übergang ins Spiel, Schichten in Welle 1, Boss-Track in der Bosswelle, nur Ambient im Shop, Game-over-Track einmalig, Neustart.
+
+### Visuelle Prüfung im echten LÖVE
+
+```bash
+NEON_SHOTS=1 love .                          # Querformat
+NEON_SHOTS=1 NEON_SHOTS_SIZE=720x1280 love . # Hochformat
+```
+
+Ein Skript bedient das Spiel: Menü, Fokus, Einstellungen, Controls, Spielstart, Welle, Shop, Popup, Werte, Pause, Fortsetzen. Es speichert Screenshots in den LÖVE-Speicherordner unter `shots/`. Ohne Bildschirm geht das mit `SDL_VIDEODRIVER=offscreen`.
 
 | Variable | Wirkung |
 |---|---|

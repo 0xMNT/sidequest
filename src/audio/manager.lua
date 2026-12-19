@@ -1,13 +1,13 @@
 -- Audio manager: the only module that plays sound.
 -- * Sound effects: rendered once at load, cached as SoundData, played from
 --   per-sound source pools with voice limits, rate limits and pitch variation.
--- * Music: stems rendered in a background thread, started sample-synchronously,
---   crossfaded per track and mixed by game intensity.
+-- * Music: pre-rendered OGG stems (tools/render_music.lua) streamed from
+--   assets/music. Stems of a track start sample-synchronously; tracks crossfade,
+--   game stems fade in and out by run progress and state.
 -- * Gameplay talks to it only through events (Audio.event).
 local config = require("src.config")
 local Synth = require("src.audio.synth")
 local SFX = require("src.audio.sfx")
-local Music = require("src.audio.music")
 
 local cfg = config.audio
 local min, max = math.min, math.max
@@ -16,28 +16,34 @@ local Audio = {}
 
 local sounds = {}   -- name -> { data, def, pool = {sources}, last = time }
 local voices = {}   -- playing effect sources: { source, priority }
-local tracks = {}   -- name -> { stems = {name -> source}, order = {...}, gain, playing }
+local tracks = {}   -- name -> { def, sources = {stem -> source}, levels = {stem -> gain}, gain, playing }
 local settings = { master = 1, music = 1, sfx = 1, mute = false }
 local now = 0
 local duck, duckTarget = 1, 1
 local filtered = false
 local combo, lastPickup = 0, -1
-local thread, channel, pendingKey
 
 ---------------------------------------------------------------- setup
 
-local function addStem(key, data)
-    local trackName, stemName = key:match("^(%w+):(%w+)$")
-    local tr = tracks[trackName]
-    local src = love.audio.newSource(data, "static")
-    src:setLooping(true)
-    src:setVolume(0)
-    tr.stems[stemName] = src
-    local ready = true
-    for _, s in ipairs(Music.tracks[trackName].stems) do
-        if not tr.stems[s.name] then ready = false end
+local function loadTracks()
+    local m = cfg.music
+    for name, def in pairs(m.tracks) do
+        local tr = { def = def, sources = {}, levels = {}, gain = 0, playing = false, done = false, ready = true }
+        for _, stem in ipairs(def.stems) do
+            local path = string.format("%s/%s_%s.ogg", m.dir, name, stem)
+            local ok, src = pcall(love.audio.newSource, path, "stream")
+            if ok and src then
+                src:setLooping(def.loop)
+                src:setVolume(0)
+                tr.sources[stem] = src
+                tr.levels[stem] = 0
+            else
+                print("music missing: " .. path)
+                tr.ready = false
+            end
+        end
+        tracks[name] = tr
     end
-    tr.ready = ready
 end
 
 function Audio.load(userSettings)
@@ -52,24 +58,7 @@ function Audio.load(userSettings)
     end
     Audio.sfxLoadTime = (love.timer and love.timer.getTime() or 0) - t0
 
-    for name, tr in pairs(Music.tracks) do
-        local order = {}
-        for i, s in ipairs(tr.stems) do order[i] = s.name end
-        tracks[name] = { stems = {}, order = order, gain = 0, playing = false, ready = false }
-    end
-
-    -- Render music in the background; fall back to inline rendering without threads.
-    if love.thread then
-        channel = love.thread.getChannel("audio_music")
-        channel:clear()
-        thread = love.thread.newThread("src/audio/music_thread.lua")
-        thread:start(cfg.musicSampleRate)
-    else
-        for _, job in ipairs(Music.jobs()) do
-            local buf, n = Music.renderStem(job.track, job.stem, cfg.musicSampleRate)
-            addStem(job.track .. ":" .. job.stem, Synth.toSoundData(buf, n, cfg.musicSampleRate))
-        end
-    end
+    loadTracks()
 
     Audio.applySettings(settings)
 end
@@ -83,7 +72,7 @@ function Audio.isMusicReady()
     for _, tr in pairs(tracks) do
         if not tr.ready then return false end
     end
-    return true
+    return next(tracks) ~= nil
 end
 
 ---------------------------------------------------------------- effects
@@ -204,22 +193,41 @@ end
 
 ---------------------------------------------------------------- music
 
-local function intensity(stem, t)
-    local pts = cfg.music.intensity[stem]
+-- Piecewise linear curve { { x, y }, ... }.
+local function curve(pts, x)
     if not pts then return 1 end
-    if t <= pts[1][1] then return pts[1][2] end
+    if x <= pts[1][1] then return pts[1][2] end
     for i = 2, #pts do
         local a, b = pts[i - 1], pts[i]
-        if t <= b[1] then return a[2] + (b[2] - a[2]) * (t - a[1]) / (b[1] - a[1]) end
+        if x <= b[1] then return a[2] + (b[2] - a[2]) * (x - a[1]) / (b[1] - a[1]) end
     end
     return pts[#pts][2]
 end
+
+-- Which track plays and how loud each game stem should be, from game state only.
+local function musicTargets(game)
+    local st = game.state
+    local fromMenu = st == "settings" and game.settingsReturn == "menu"
+    if st == "menu" or fromMenu or st == "victory" then return "menu" end
+    if st == "gameover" then return "gameover" end
+    local inShop = st == "shop" or st == "waveclear"
+        or ((st == "paused" or st == "settings") and game.pauseReturn == "shop")
+    if game.waveDef and game.waveDef.boss and not inShop and not game.bossDefeated then return "boss" end
+    local levels = {}
+    local run = game.run
+    local level = (run.wave - 1) + math.min(1, game.waveTime / math.max(1, game.waveDef.duration))
+    for stem, pts in pairs(cfg.music.layers) do
+        levels[stem] = (inShop and stem ~= "ambient") and 0 or curve(pts, level)
+    end
+    return "game", levels
+end
+Audio.musicTargets = musicTargets
 
 local function setFilter(on)
     if on == filtered then return end
     filtered = on
     for _, tr in pairs(tracks) do
-        for _, src in pairs(tr.stems) do
+        for _, src in pairs(tr.sources) do
             -- Source filters need OpenAL EFX; ignore where unsupported.
             if on then
                 pcall(src.setFilter, src, { type = "lowpass", volume = 1, highgain = 0.3 })
@@ -230,82 +238,67 @@ local function setFilter(on)
     end
 end
 
-local function pollThread()
-    if not channel then return end
-    while true do
-        local msg = channel:pop()
-        if msg == nil then break end
-        if msg == "done" then
-            channel = nil
-            break
-        elseif type(msg) == "string" then
-            pendingKey = msg
-        elseif pendingKey then
-            addStem(pendingKey, msg)
-            pendingKey = nil
-        end
-    end
-    if thread then
-        local err = thread:getError()
-        if err then
-            print("music thread error: " .. err)
-            thread, channel = nil, nil
-        end
-    end
-end
-
 -- Reads (never changes) game state: which track, how intense, ducked or not.
 function Audio.update(dt, game)
     now = now + dt
-    pollThread()
     pruneVoices()
     local decay = math.exp(-dt * cfg.densityDecay)
     for _, snd in pairs(sounds) do snd.density = snd.density * decay end
 
     local st = game.state
-    local want = "game"
-    if st == "menu" or (st == "settings" and game.settingsReturn == "menu") then
-        want = "menu"
-    elseif st == "gameover" or st == "victory" then
-        want = nil
-    end
+    local want, levels = musicTargets(game)
+    local m = cfg.music
 
-    local ducked = st == "paused" or st == "shop" or st == "settings"
-    if want == "menu" then ducked = false end
-    duckTarget = ducked and cfg.music.duck or 1
+    -- duck (and low-pass) under pause and settings; the shop has its own reduced mix
+    local ducked = (st == "paused" or st == "settings") and want ~= "menu"
+    duckTarget = ducked and m.duck or 1
     if duck < duckTarget then
-        duck = min(duckTarget, duck + dt * cfg.music.duckSpeed)
+        duck = min(duckTarget, duck + dt * m.duckSpeed)
     else
-        duck = max(duckTarget, duck - dt * cfg.music.duckSpeed)
+        duck = max(duckTarget, duck - dt * m.duckSpeed)
     end
     setFilter(ducked)
 
     for name, tr in pairs(tracks) do
         if tr.ready then
+            local def = tr.def
             if name == want then
-                tr.gain = min(1, tr.gain + dt * cfg.music.fadeIn)
+                tr.gain = min(1, tr.gain + dt * (def.fadeIn or m.fadeIn))
             else
-                tr.gain = max(0, tr.gain - dt * cfg.music.fadeOut)
+                tr.gain = max(0, tr.gain - dt * (def.fadeOut or m.fadeOut))
+            end
+            -- stem levels glide towards their targets (no abrupt layer changes)
+            for _, stem in ipairs(def.stems) do
+                local target = (name == "game" and levels and levels[stem]) or 1
+                local cur = tr.levels[stem]
+                local rate = dt * m.stemFade
+                tr.levels[stem] = cur < target and min(target, cur + rate) or max(target, cur - rate)
             end
 
-            if tr.gain > 0 and not tr.playing then
+            if tr.gain > 0 and not tr.playing and not tr.done then
                 local list = {}
-                for i, stem in ipairs(tr.order) do
-                    local src = tr.stems[stem]
+                for i, stem in ipairs(def.stems) do
+                    local src = tr.sources[stem]
                     src:seek(0)
+                    -- a fresh start begins at the current layer targets (the track fade blends it in)
+                    tr.levels[stem] = (name == "game" and levels and levels[stem]) or 1
                     list[i] = src
                 end
-                love.audio.play(list) -- starts all stems in the same mixer tick
+                love.audio.play(list) -- all stems start in the same mixer tick
                 tr.playing = true
-            elseif tr.gain <= 0 and tr.playing then
-                for _, src in pairs(tr.stems) do src:stop() end
-                tr.playing = false
+            elseif tr.gain <= 0 and (tr.playing or tr.done) then
+                for _, src in pairs(tr.sources) do src:stop() end
+                tr.playing, tr.done = false, false
+            end
+            if tr.playing and not def.loop then
+                local any = false
+                for _, src in pairs(tr.sources) do any = any or src:isPlaying() end
+                if not any then tr.playing, tr.done = false, true end -- one-shot finished: stay silent
             end
 
             if tr.playing then
-                local t = name == "game" and game:musicTime() or 0
-                for stem, src in pairs(tr.stems) do
-                    src:setVolume(settings.music * tr.gain * duck * intensity(stem, t))
+                for stem, src in pairs(tr.sources) do
+                    src:setVolume(min(1, settings.music * (def.volume or 1) * tr.gain * duck * tr.levels[stem]))
                 end
             end
         end

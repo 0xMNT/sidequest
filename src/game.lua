@@ -23,18 +23,20 @@ local Game = {}
 Game.__index = Game
 
 local MENUS = {
-    paused   = { { id = "resume", label = "Weiter" }, { id = "settings", label = "Einstellungen" },
-                 { id = "restart", label = "Neuer Run" }, { id = "mainmenu", label = "Hauptmenü" } },
-    settings = { { id = "master", label = "Master-Lautstärke", kind = "slider" },
-                 { id = "music", label = "Musik", kind = "slider" },
-                 { id = "sfx", label = "Soundeffekte", kind = "slider" },
-                 { id = "mute", label = "Stumm", kind = "toggle" },
-                 { id = "crt", label = "CRT-Effekte", kind = "slider", group = "video" },
+    paused   = { { id = "resume", label = "Resume" }, { id = "settings", label = "Settings" },
+                 { id = "restart", label = "New Run" }, { id = "mainmenu", label = "Main Menu" } },
+    settings = { { id = "master", label = "Master Volume", kind = "slider" },
+                 { id = "music", label = "Music", kind = "slider" },
+                 { id = "sfx", label = "Sound Effects", kind = "slider" },
+                 { id = "mute", label = "Mute", kind = "toggle" },
+                 { id = "crt", label = "Screen Effects", kind = "slider", group = "video" },
                  { id = "bloom", label = "Bloom", kind = "slider", group = "video" },
                  { id = "shake", label = "Screen Shake", kind = "slider", group = "video" },
-                 { id = "particles", label = "Partikel", kind = "slider", group = "video" },
-                 { id = "back", label = "Zurück", kind = "button" } },
-    gameover = { { id = "restart", label = "Neuer Run" }, { id = "mainmenu", label = "Hauptmenü" } },
+                 { id = "particles", label = "Particles", kind = "slider", group = "video" },
+                 { id = "controls", label = "Controls", kind = "button" },
+                 { id = "back", label = "Back", kind = "button" } },
+    controls = { { id = "controlsback", label = "Back", kind = "button" } },
+    gameover = { { id = "restart", label = "New Run" }, { id = "mainmenu", label = "Main Menu" } },
 }
 MENUS.victory = MENUS.gameover
 
@@ -67,6 +69,8 @@ end
 function Game:setState(state)
     self.state = state
     self.menuIndex = 1
+    self.menuPage = "main"     -- main menu: "main" or "play" (continue / new run)
+    self.settingsPage = nil    -- settings: nil or "controls"
 end
 
 function Game:setView(w, h)
@@ -75,15 +79,17 @@ end
 
 function Game:menuItems()
     if self.state == "menu" then
-        local items = {}
-        if self.savedRun then
-            items[#items + 1] = { id = "continue", label = "Fortsetzen · Welle " .. self.savedRun.wave }
+        if self.menuPage == "play" and self.savedRun then
+            return { { id = "continue", label = "Continue", detail = "Wave " .. self.savedRun.wave, primary = true },
+                     { id = "start", label = "New Run" },
+                     { id = "menuback", label = "Back" } }
         end
-        items[#items + 1] = { id = "start", label = self.savedRun and "Neuer Run" or "Spielen" }
-        items[#items + 1] = { id = "settings", label = "Einstellungen" }
-        if self.canQuit then items[#items + 1] = { id = "quit", label = "Beenden" } end
+        local items = { { id = "play", label = "Play", primary = true },
+                        { id = "settings", label = "Settings" } }
+        if self.canQuit then items[#items + 1] = { id = "quit", label = "Quit" } end
         return items
     end
+    if self.state == "settings" and self.settingsPage == "controls" then return MENUS.controls end
     return MENUS[self.state]
 end
 
@@ -203,10 +209,6 @@ function Game:finishWave()
     self.shopFocus = { row = "offers", col = 1 }
     self.popup, self.showStats = nil, false
     self:emit("shopopen", self.lastReward)
-end
-
-function Game:musicTime()
-    return (self.run.wave - 1) * 26 + (self.waveTime or 0) * 0.4
 end
 
 ---------------------------------------------------------------- update
@@ -695,13 +697,32 @@ function Game:action(a)
         if st == "paused" then
             self:activate("resume")
         elseif st == "settings" then
-            self:activate("back")
+            self:activate(self.settingsPage == "controls" and "controlsback" or "back")
+        elseif st == "menu" and self.menuPage == "play" then
+            self:activate("menuback")
         end
     end
 end
 
 function Game:activate(id)
-    if id == "start" or id == "restart" then
+    if id == "play" then
+        if not self.savedRun then return self:activate("start") end
+        self.menuPage = "play"
+        self.menuIndex = 1
+        self:emit("menu_confirm")
+    elseif id == "menuback" then
+        self.menuPage = "main"
+        self.menuIndex = 1
+        self:emit("menu_back")
+    elseif id == "controls" then
+        self.settingsPage = "controls"
+        self.menuIndex = 1
+        self:emit("menu_confirm")
+    elseif id == "controlsback" then
+        self.settingsPage = nil
+        self.menuIndex = indexOf(self:menuItems(), "controls")
+        self:emit("menu_back")
+    elseif id == "start" or id == "restart" then
         Run.clear()
         self.savedRun = nil
         self:newRun()

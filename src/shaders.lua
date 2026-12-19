@@ -67,6 +67,98 @@ vec4 effect(vec4 color, Image tex, vec2 tc, vec2 sc) {
 }
 ]]
 
+-- Main menu backdrop: domain-warped color flow (violet, blue, teal), faint flowing
+-- contour waves, a soft halo behind the central motif, light pulses, vignette and
+-- grain. `detail` drops noise octaves and the contour layer on weak hardware.
+S.menu = [[
+extern vec2 view;       // screen size in pixels
+extern float time;
+extern float fade;      // 0..1 opacity over the gameplay backdrop
+extern float detail;    // 0..1
+extern vec2 core;       // motif center, 0..1 screen coordinates
+extern float coreRadius;// motif radius relative to screen height
+extern vec2 drift;      // parallax offset (pointer), in screen heights
+extern float pulse;     // age of the last light pulse in s (< 0: none)
+extern float grain;     // 0..1
+
+float hash(vec2 p) {
+    p = fract(p * vec2(0.1031, 0.1030));
+    p += dot(p, p.yx + 33.33);
+    return fract((p.x + p.y) * p.x);
+}
+
+float noise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x),
+               mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x), u.y);
+}
+
+float fbm(vec2 p, float octaves) {
+    float v = 0.0;
+    float a = 0.5;
+    for (int i = 0; i < 4; i++) {
+        if (float(i) >= octaves) break;
+        v += a * noise(p);
+        p = p * 2.03 + vec2(1.7, 9.2);
+        a *= 0.5;
+    }
+    return v;
+}
+
+vec4 effect(vec4 color, Image tex, vec2 tc, vec2 sc) {
+    float aspect = view.x / view.y;
+    vec2 uv = vec2(tc.x * aspect, tc.y);
+    float oct = 2.0 + floor(detail * 2.0 + 0.5);
+    float t = time;
+
+    // slow organic flow (domain warping)
+    vec2 p = uv * 1.6 + drift * 0.35;
+    vec2 q = vec2(fbm(p + vec2(0.0, t * 0.035), oct), fbm(p + vec2(5.2, 1.3) - vec2(t * 0.028, 0.0), oct));
+    vec2 r = vec2(fbm(p + 2.2 * q + vec2(1.7, 9.2) + t * 0.018, oct),
+                  fbm(p + 2.2 * q + vec2(8.3, 2.8) - t * 0.015, oct));
+    float n = fbm(p + 2.6 * r, oct);
+
+    vec3 deep   = vec3(0.022, 0.016, 0.060);
+    vec3 violet = vec3(0.230, 0.070, 0.360);
+    vec3 blue   = vec3(0.060, 0.120, 0.380);
+    vec3 teal   = vec3(0.020, 0.330, 0.380);
+    vec3 col = mix(deep, violet, smoothstep(0.25, 0.85, n));
+    col = mix(col, blue, clamp(q.y * q.y * 1.4, 0.0, 1.0) * 0.75);
+    col = mix(col, teal, smoothstep(0.5, 0.95, r.x) * 0.7);
+    col *= 0.9;
+
+    // hypnotic contour waves riding on the flow
+    float w = sin(n * 34.0 - t * 0.55);
+    float lines = smoothstep(0.93, 1.0, w) * (0.4 + 0.6 * smoothstep(0.35, 0.75, n));
+    col += vec3(0.30, 0.42, 0.90) * lines * 0.07 * detail;
+
+    // halo behind the motif, breathing
+    vec2 c = vec2(core.x * aspect, core.y);
+    float d = length(uv - c) / max(coreRadius, 0.001);
+    float breathe = 0.85 + 0.15 * sin(t * 1.3);
+    col += vec3(0.10, 0.34, 0.46) * exp(-d * 1.15) * 0.42 * breathe;
+    col += vec3(0.26, 0.10, 0.40) * exp(-d * 0.45) * 0.16;
+
+    // expanding light pulse from the core
+    if (pulse >= 0.0 && pulse < 2.2) {
+        float rr = pulse * 1.15;
+        float ring = exp(-abs(d * coreRadius - rr) * 22.0) * (1.0 - pulse / 2.2);
+        col += vec3(0.35, 0.75, 0.95) * ring * 0.16;
+    }
+
+    // gentle analog: slow rolling brightness band, vignette, grain
+    col *= 1.0 + 0.025 * sin(tc.y * 5.0 - t * 0.6);
+    vec2 v = (tc - 0.5) * vec2(aspect, 1.0);
+    col *= 1.0 - dot(v, v) * 0.75;
+    float g = hash(sc + floor(t * 24.0) * vec2(37.0, 91.0)) - 0.5;
+    col += g * 0.03 * grain;
+
+    return vec4(max(col, vec3(0.0)), fade);
+}
+]]
+
 -- Bright pass + 4-tap downsample for bloom.
 S.bright = [[
 extern vec2 texel;      // 1 / source size
@@ -119,7 +211,7 @@ float hash(vec2 p) {
 vec4 effect(vec4 color, Image tex, vec2 tc, vec2 sc) {
     vec2 p = tc - 0.5;
     float r2 = dot(p, p);
-    float ca = (0.0025 * crt + chroma) * r2 * 4.0;
+    float ca = (0.0008 * crt + chroma) * r2 * 4.0;
     vec3 c;
     c.r = Texel(tex, tc + p * ca).r;
     c.g = Texel(tex, tc).g;
@@ -129,10 +221,10 @@ vec4 effect(vec4 color, Image tex, vec2 tc, vec2 sc) {
 
     float y = tc.y * res.y;
     float scan = 0.5 + 0.5 * cos(6.2831853 * y / lineSpacing);
-    c *= 1.0 - crt * 0.16 * scan;
+    c *= 1.0 - crt * 0.10 * scan;
 
     float g = hash(floor(tc * res) + floor(time * 24.0) * vec2(17.0, 13.0));
-    c += (g - 0.5) * 0.055 * crt;
+    c += (g - 0.5) * 0.03 * crt;
 
     c *= 1.0 - r2 * (0.25 + 0.45 * crt);
     c += flash.rgb * flash.a;

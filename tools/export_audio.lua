@@ -1,11 +1,11 @@
--- Renders all sound effects and music stems to WAV files (no LÖVE needed).
+-- Renders all sound effects to WAV files (no LÖVE needed).
+-- The soundtrack is rendered separately: luajit tools/render_music.lua
 -- Usage (from the project root): luajit tools/export_audio.lua [outdir]
 -- Also prints peak/RMS/DC and the loop seam step for every file.
 package.path = "./?.lua;" .. package.path
 
 local Synth = require("src.audio.synth")
 local SFX = require("src.audio.sfx")
-local Music = require("src.audio.music")
 local config = require("src.config")
 
 local outdir = arg[1] or "audio_export"
@@ -49,21 +49,4 @@ for _, name in ipairs(SFX.names) do
     report("sfx_" .. name, buf, n, sr)
 end
 
-local msr = config.audio.musicSampleRate
-for _, job in ipairs(Music.jobs()) do
-    local buf, n = Music.renderStem(job.track, job.stem, msr)
-    local name = "music_" .. job.track .. "_" .. job.stem
-    writeWav(outdir .. "/" .. name .. ".wav", buf, n, msr, 2) -- two loops: listen for the seam
-    report(name, buf, n, msr)
-end
-
--- Full gameplay mix at maximum intensity (all stems summed), two loops.
-local mix, mixN
-for _, stem in ipairs(Music.tracks.game.stems) do
-    local buf, n = Music.renderStem("game", stem.name, msr)
-    if not mix then mix, mixN = Synth.buffer(n), n end
-    Synth.mix(mix, buf, n)
-end
-writeWav(outdir .. "/music_game_fullmix.wav", mix, mixN, msr, 2)
-report("music_game_fullmix", mix, mixN, msr)
 print("written to " .. outdir .. "/")

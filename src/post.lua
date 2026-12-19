@@ -28,7 +28,7 @@ local function send(shader, name, ...)
 end
 
 function Post.init()
-    for _, name in ipairs({ "background", "bright", "blur", "composite" }) do
+    for _, name in ipairs({ "background", "menu", "bright", "blur", "composite" }) do
         shaders[name] = compile(name)
     end
     local data = love.image.newImageData(1, 1)
@@ -79,6 +79,29 @@ function Post.background(game, fx, scale, settings)
     lg.setColor(1, 1, 1, 1)
     lg.draw(unit, 0, 0, 0, width, height)
     lg.setShader()
+end
+
+-- Main menu backdrop over everything drawn so far. p: fade, time, core {x, y} (0..1),
+-- coreRadius, drift {x, y}, pulse. Returns false when the shader is unavailable.
+function Post.menuBackground(p, settings)
+    local sh = shaders.menu
+    if not sh or p.fade <= 0.001 then return sh ~= nil end
+    send(sh, "view", { width, height })
+    send(sh, "time", p.time)
+    send(sh, "fade", p.fade)
+    send(sh, "detail", 0.25 + 0.75 * math.max(settings.particles, settings.bloom))
+    send(sh, "core", p.core)
+    send(sh, "coreRadius", p.coreRadius)
+    send(sh, "drift", p.drift)
+    send(sh, "pulse", p.pulse)
+    send(sh, "grain", 0.4 + 0.6 * settings.crt)
+    lg.push("all")
+    lg.origin()
+    lg.setShader(sh)
+    lg.setColor(1, 1, 1, 1)
+    lg.draw(unit, 0, 0, 0, width, height)
+    lg.pop()
+    return true
 end
 
 -- Extracts and blurs bright parts of what has been drawn so far (the world).
@@ -132,7 +155,7 @@ function Post.finish(settings, fx, scale)
     send(sh, "time", fx.time)
     send(sh, "res", { width, height })
     send(sh, "lineSpacing", math.max(2, video.scanlineSpacing * scale))
-    send(sh, "chroma", fx.chroma * settings.crt)
+    send(sh, "chroma", fx.chroma * settings.crt * 0.35)
     send(sh, "flash", { f[1], f[2], f[3], f[4] })
     lg.setShader(sh)
     lg.setColor(1, 1, 1, 1)

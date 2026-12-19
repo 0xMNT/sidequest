@@ -25,10 +25,10 @@ config.colors = {
 -- Rarity / weapon tier labels and colors (index 1..4 = common..legendary).
 config.rarityOrder = { "common", "rare", "epic", "legendary" }
 config.rarity = {
-    common    = { label = "Gewöhnlich", color = { 0.58, 0.70, 0.98 } },
-    rare      = { label = "Selten",     color = { 0.25, 0.92, 1.00 } },
-    epic      = { label = "Episch",     color = { 1.00, 0.36, 0.86 } },
-    legendary = { label = "Legendär",   color = { 1.00, 0.80, 0.30 } },
+    common    = { label = "Common", color = { 0.58, 0.70, 0.98 } },
+    rare      = { label = "Rare",       color = { 0.25, 0.92, 1.00 } },
+    epic      = { label = "Epic",       color = { 1.00, 0.36, 0.86 } },
+    legendary = { label = "Legendary",  color = { 1.00, 0.80, 0.30 } },
 }
 
 config.player = {
@@ -42,15 +42,15 @@ config.player = {
 
 config.enemies = {
     grunt = {
-        label = "Normal", shape = "circle", color = { 1.00, 0.30, 0.42 },
+        label = "Drone", shape = "circle", color = { 1.00, 0.30, 0.42 },
         radius = 13, hp = 15, speed = 95, damage = 10, flux = 1, mass = 1.0, spin = 0,
     },
     runner = {
-        label = "Schnell", shape = "triangle", color = { 1.00, 0.62, 0.20 },
+        label = "Dart", shape = "triangle", color = { 1.00, 0.62, 0.20 },
         radius = 11, hp = 7, speed = 205, damage = 6, flux = 1, mass = 0.6, faceTarget = true,
     },
     tank = {
-        label = "Zäh", shape = "hexagon", color = { 0.66, 0.40, 1.00 },
+        label = "Bulwark", shape = "hexagon", color = { 0.66, 0.40, 1.00 },
         radius = 24, hp = 90, speed = 55, damage = 20, flux = 3, mass = 3.5, spin = 0.6,
     },
 }
@@ -120,10 +120,9 @@ config.settingsDefaults = {
 
 
 -- Audio: playback configuration. Sound design lives in src/audio/sfx.lua,
--- composition in src/audio/music.lua.
+-- soundtrack composition in tools/render_music.lua (rendered to assets/music).
 config.audio = {
     sampleRate = 44100,      -- sound effects
-    musicSampleRate = 44100, -- music stems; 22050 halves render time and memory on weak devices
     maxVoices = 16,          -- simultaneous effects; priority >= 4 may exceed it
     densityDecay = 6,        -- sounds repeated in quick succession get quieter (1/sqrt(1 + density/2))
 
@@ -136,7 +135,7 @@ config.audio = {
         hurt         = { volume = 0.55, pitchVar = 0.04, pool = 1, minInterval = 0.2, priority = 4 },
         pickup       = { volume = 0.22, pitchVar = 0, pool = 3, minInterval = 0.03, priority = 2 },
         wave         = { volume = 0.55, pool = 1, priority = 4 },
-        menu_move    = { volume = 0.3, pool = 2, minInterval = 0.03, priority = 5 },
+        menu_move    = { volume = 0.26, pool = 2, minInterval = 0.03, priority = 5 },
         menu_confirm = { volume = 0.4, pool = 1, priority = 5 },
         menu_back    = { volume = 0.4, pool = 1, priority = 5 },
         start        = { volume = 0.55, pool = 1, priority = 5 },
@@ -168,16 +167,26 @@ config.audio = {
     pickupScale = { 0, 2, 4, 7, 9, 12 },
     pickupComboWindow = 0.4,
 
+    -- Soundtrack: pre-rendered OGG stems from tools/render_music.lua, streamed.
     music = {
-        fadeIn = 0.8,     -- track gain per second
-        fadeOut = 1.2,
-        duck = 0.45,      -- music level while paused / in the shop
+        dir = "assets/music",
+        tracks = {
+            menu     = { stems = { "main" }, loop = true, volume = 0.8, fadeIn = 0.35 },
+            game     = { stems = { "ambient", "pulse", "bass", "seq" }, loop = true, volume = 1 },
+            boss     = { stems = { "main" }, loop = true, volume = 0.85, fadeIn = 0.6, fadeOut = 0.4 },
+            gameover = { stems = { "main" }, loop = false, volume = 0.9, fadeIn = 1, fadeOut = 0.5 },
+        },
+        fadeIn = 0.4,     -- track gain per second (2.5 s crossfades)
+        fadeOut = 0.3,
+        stemFade = 0.35,  -- game layer gain per second
+        duck = 0.45,      -- music level while paused / in settings
         duckSpeed = 4,
-        -- Stem gain over run progress (Game:musicTime, about 26 s per wave): { t, gain } points.
-        intensity = {
-            base  = { { 0, 1 } },
-            drive = { { 0, 0.5 }, { 90, 1 } },
-            lead  = { { 0, 0 }, { 150, 0 }, { 210, 0.8 }, { 480, 1 } },
+        -- Game layers by run level (wave - 1 + wave progress); the shop keeps only "ambient".
+        layers = {
+            ambient = { { 0, 1 } },
+            pulse   = { { 0, 0.6 }, { 2, 1 } },
+            bass    = { { 1.5, 0 }, { 4, 0.85 }, { 8, 1 } },
+            seq     = { { 5, 0 }, { 8, 0.7 }, { 12, 1 } },
         },
     },
 }

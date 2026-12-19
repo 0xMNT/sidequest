@@ -9,14 +9,14 @@ local Build = {}
 
 -- Element synergies: real mechanical changes, implemented in src/combat.lua.
 Build.SYNERGIES = {
-    { id = "shatter", name = "Zersplittern", needs = { "frost", "cluster" }, label = "Eis + Explosion",
-      desc = "Explosionen zersplittern gefrorene Gegner in Eissplitter (tötet unter 35 % LP)." },
-    { id = "wildfire", name = "Flächenbrand", needs = { "laser", "cluster" }, label = "Feuer + Explosion",
-      desc = "Brennende Gegner explodieren beim Tod und entzünden ihre Umgebung." },
-    { id = "superconductor", name = "Supraleiter", needs = { "frost", "chain" }, label = "Eis + Blitz",
-      desc = "Kettenblitze springen 2-mal weiter und doppelt so weit von unterkühlten Gegnern." },
-    { id = "lattice", name = "Strahlengitter", needs = { "laser", "orbital" }, label = "Laser + Orbital",
-      desc = "Laserstrahlen verbinden deine Satelliten und schneiden durch Gegner." },
+    { id = "shatter", name = "Shatter", needs = { "frost", "cluster" }, label = "Ice + Explosive",
+      desc = "Explosions shatter frozen enemies into ice shards (kills below 35% HP)." },
+    { id = "wildfire", name = "Wildfire", needs = { "laser", "cluster" }, label = "Fire + Explosive",
+      desc = "Burning enemies explode on death and ignite everything nearby." },
+    { id = "superconductor", name = "Superconductor", needs = { "frost", "chain" }, label = "Ice + Lightning",
+      desc = "Chain lightning gains 2 jumps and arcs twice as far from chilled enemies." },
+    { id = "lattice", name = "Beam Lattice", needs = { "laser", "orbital" }, label = "Laser + Orbital",
+      desc = "Laser shots link your satellites with cutting beams." },
 }
 
 local BASE = { maxHp = 100, regen = 0, armor = 0, speed = 200, damage = 1, attackSpeed = 1, area = 1,
@@ -136,15 +136,15 @@ end
 Build.deepCopy = deepCopy
 
 local ROWS = {
-    { key = "maxHp", label = "Max. LP", fmt = "%d" },
+    { key = "maxHp", label = "Max HP", fmt = "%d" },
     { key = "regen", label = "Regeneration", fmt = "%.1f/s" },
-    { key = "armor", label = "Panzerung", fmt = "%d" },
-    { key = "speed", label = "Tempo", fmt = "%d" },
-    { key = "damage", label = "Schaden", pct = true },
-    { key = "attackSpeed", label = "Angriffstempo", pct = true },
-    { key = "area", label = "Fläche", pct = true },
-    { key = "pickup", label = "Sammelradius", fmt = "%d" },
-    { key = "luck", label = "Glück", fmt = "%d" },
+    { key = "armor", label = "Armor", fmt = "%d" },
+    { key = "speed", label = "Move speed", fmt = "%d" },
+    { key = "damage", label = "Damage", pct = true },
+    { key = "attackSpeed", label = "Attack speed", pct = true },
+    { key = "area", label = "Area", pct = true },
+    { key = "pickup", label = "Pickup radius", fmt = "%d" },
+    { key = "luck", label = "Luck", fmt = "%d" },
 }
 Build.ROWS = ROWS
 
@@ -153,7 +153,7 @@ function Build.format(row, v)
     return string.format(row.fmt, v)
 end
 
--- Lines describing how `apply(copy)` changes the build ("Schaden 100% -> 108%").
+-- Lines describing how `apply(copy)` changes the build ("Damage 100% → 108%").
 function Build.diff(run, apply)
     local before = Build.compute(run)
     local copy = deepCopy(run)
@@ -162,17 +162,17 @@ function Build.diff(run, apply)
     local lines = {}
     local p0, p1 = Build.power(run, before), Build.power(copy, after)
     if math.abs(p1 - p0) >= 0.5 then
-        lines[#lines + 1] = string.format("Kampfkraft %d -> %d", floor(p0 + 0.5), floor(p1 + 0.5))
+        lines[#lines + 1] = string.format("Power %d → %d", floor(p0 + 0.5), floor(p1 + 0.5))
     end
     for _, row in ipairs(ROWS) do
         local a, c = before[row.key], after[row.key]
         if math.abs(a - c) > 1e-6 then
-            lines[#lines + 1] = row.label .. " " .. Build.format(row, a) .. " -> " .. Build.format(row, c)
+            lines[#lines + 1] = row.label .. " " .. Build.format(row, a) .. " → " .. Build.format(row, c)
         end
     end
     for _, syn in ipairs(Build.SYNERGIES) do
         if after.synergies[syn.id] and not before.synergies[syn.id] then
-            lines[#lines + 1] = "Synergie: " .. syn.name .. "!"
+            lines[#lines + 1] = "Synergy: " .. syn.name .. "!"
         end
     end
     return lines

@@ -24,7 +24,8 @@ local function checkNums(name, ...)
 end
 
 local font = { getHeight = function() return 20 end, getWidth = function(_, s) return #s * 10 end,
-               setFilter = function() end }
+               getAscent = function() return 16 end, setFilter = function() end,
+               hasGlyphs = function() return true end }
 local shaderStats = { sends = 0 }
 local function newShader(src)
     assert(type(src) == "string" and src:find("vec4 effect"), "shader source missing effect()")
@@ -46,6 +47,7 @@ local function newCanvas(w, h)
     assert(w >= 1 and h >= 1, "canvas size")
     return { isCanvas = true, getDimensions = function() return w, h end }
 end
+local meshCount = 0
 local graphics = setmetatable({
     getDimensions = function() return W, H end,
     newFont = function(size) num(size, "font size"); return font end,
@@ -54,7 +56,18 @@ local graphics = setmetatable({
     end,
     newShader = newShader,
     newCanvas = newCanvas,
-    newImage = function(d) assert(d.isImageData); return { isImage = true } end,
+    newImage = function(d)
+        assert(d.isImageData)
+        return { isImage = true, setFilter = function() end, getWidth = function() return d.w end }
+    end,
+    newMesh = function(verts, mode)
+        assert(type(verts) == "table" and #verts > 0, "mesh needs vertices")
+        for _, v in ipairs(verts) do checkNums("mesh vertex", v) end
+        assert(mode == "triangles" or mode == "fan" or mode == "strip", "mesh mode")
+        meshCount = meshCount + 1
+        return { isMesh = true }
+    end,
+    shear = function(kx, ky) checkNums("shear", kx, ky) end,
     getSystemLimits = function() return { canvasmsaa = 4 } end,
     draw = function(obj, x, ...) assert(type(obj) == "table", "draw needs drawable"); checkNums("draw", x or 0, ...) end,
     circle = function(mode, ...) checkNums("circle", ...) end,
@@ -92,11 +105,21 @@ local function newSoundData(n, sr)
     return sd
 end
 local liveSources = {}
-local function newSource(data)
+local function newSource(data, kind)
+    if type(data) == "string" then -- streamed music file: must exist on disk
+        assert(kind == "stream", "music must be streamed: " .. data)
+        local f = assert(io.open(data, "rb"), "missing music file " .. data); f:close()
+        local track = data:match("([%w]+)_[%w]+%.ogg$")
+        local path = data
+        data = { getDuration = function() return track == "gameover" and 26 or 80 end }
+        local src = newSource(data)
+        src.track, src.path = track, path
+        return src
+    end
     local src = { data = data, playing = false, volume = 1, pitch = 1, looping = false, started = 0 }
     function src:play()
         self.playing, self.started = true, clock
-        local key = self.looping and "music" or "sfx"
+        local key = self.track and "music" or "sfx"
         audioStats.plays[key] = (audioStats.plays[key] or 0) + 1
     end
     function src:stop() self.playing = false end
@@ -126,16 +149,17 @@ love = {
     keyboard = { isDown = function() return false end, isScancodeDown = function() return false end },
     joystick = { getJoysticks = function() return {} end },
     system = { getOS = function() return "Linux" end },
-    window = { getFullscreen = function() return false end, setFullscreen = function() end },
+    window = { getFullscreen = function() return false end, setFullscreen = function() end,
+               hasMouseFocus = function() return true end },
     event = { quit = function() end },
     image = { newImageData = function(w, h)
         num(w, "imagedata w"); num(h, "imagedata h")
-        return { isImageData = true, setPixel = function(_, x, y, r, g, b, a)
+        return { isImageData = true, w = w, h = h, setPixel = function(_, x, y, r, g, b, a)
             assert(x >= 0 and x < w and y >= 0 and y < h, "setPixel out of range " .. x .. "," .. y)
             checkNums("setPixel", r, g, b, a)
         end }
     end },
-    mouse = { isDown = function() return false end },
+    mouse = { isDown = function() return false end, getPosition = function() return W * 0.7, H * 0.3 end },
     sound = { newSoundData = newSoundData },
     audio = {
         newSource = newSource,
@@ -157,9 +181,9 @@ math.randomseed(seed)
 local t0 = os.clock()
 require("main")
 love.load()
-print(string.format("load incl. inline music render: %.1fs cpu", os.clock() - t0))
+print(string.format("load (sound effects rendered, music streamed): %.1fs cpu", os.clock() - t0))
 local Audio = require("src.audio.manager")
-assert(Audio.isMusicReady(), "music not ready after inline render")
+assert(Audio.isMusicReady(), "music files missing (run luajit tools/render_music.lua)")
 -- count requested effects per name (Audio.event calls Audio.play through the table)
 audioStats.requested = {}
 local origPlay = Audio.play
@@ -233,10 +257,11 @@ local function frame()
     end
     if voices > audioStats.maxVoices then audioStats.maxVoices = voices end
 end
-local function musicPlaying()
+-- audible music stems; with `track` only those of that track
+local function musicPlaying(track)
     local n = 0
     for _, src in ipairs(liveSources) do
-        if src.looping and src:isPlaying() and src.volume > 0 then n = n + 1 end
+        if src.track and (not track or src.track == track) and src:isPlaying() and src.volume > 0 then n = n + 1 end
     end
     return n
 end
@@ -374,7 +399,7 @@ end
 
 -- Menu music fades in
 for _ = 1, 120 do frame() end
-assert(musicPlaying() == 1, "menu music should play (1 stem), got " .. musicPlaying())
+assert(musicPlaying("menu") == 1 and musicPlaying() == 1, "menu music should play (1 stem), got " .. musicPlaying())
 
 -- Settings: open, change sliders by key and click, toggle mute, persist
 love.keypressed("down", "down"); love.keypressed("return", "return")
@@ -400,6 +425,17 @@ assert(game.settings.mute == false and math.abs(audioStats.masterVolume - 0.6) <
 assert(files["settings.txt"] and files["settings.txt"]:find("master=0.6"), "settings not saved")
 local reloaded = require("src.settings").load(require("src.config").settingsDefaults)
 assert(math.abs(reloaded.master - 0.6) < 1e-9 and reloaded.mute == false, "settings reload")
+-- controls page (moved here from the old main menu footer): open, draw, back
+local ci
+for i, it in ipairs(game:menuItems()) do if it.id == "controls" then ci = i end end
+assert(ci, "controls item missing")
+while game.menuIndex ~= ci do love.keypressed("down", "down") end
+love.keypressed("return", "return")
+assert(game.settingsPage == "controls" and #game:menuItems() == 1, "controls page not opened")
+for _ = 1, 30 do frame() end
+love.keypressed("escape", "escape")
+assert(game.state == "settings" and not game.settingsPage and game.menuIndex == ci, "back from controls")
+assert(meshCount >= 1, "menu meshes not built")
 love.keypressed("escape", "escape")
 assert(game.state == "menu" and game.menuIndex == 2, "settings back")
 love.keypressed("up", "up")
@@ -408,10 +444,23 @@ love.keypressed("up", "up")
 love.keypressed("down", "down"); love.keypressed("up", "up")
 assert(game.menuIndex == 1)
 frame()
-love.mousepressed(W / 2, H * 0.5 + 26, 1, false) -- click "Spielen"
-assert(game.state == "playing" and game.run.wave == 1, "click on Spielen failed: " .. game.state)
+do -- click "Play" at its real position
+    local r = UI.menuRects(game)[1]
+    local s = H / 720
+    love.mousepressed((r.x + r.w / 2) * s, (r.y + r.h / 2) * s, 1, false)
+end
+assert(game.state == "playing" and game.run.wave == 1, "click on Play failed: " .. game.state)
+-- the menu scene flies out into the game, then hands over completely
+local Menu = require("src.menu")
+frame()
+assert(Menu.amount() > 0 and not Menu.covering(), "menu outro should run")
+for _ = 1, 80 do frame() end
+assert(Menu.amount() == 0, "menu outro did not finish")
 for _ = 1, 90 do frame() end
-assert(musicPlaying() == 2, "wave 1: base + drive audible, got " .. musicPlaying())
+assert(musicPlaying("menu") == 1, "menu music should still be fading out (soft transition)")
+for _ = 1, 150 do frame() end
+assert(musicPlaying("game") == 2 and musicPlaying("menu") == 0,
+    "wave 1: ambient + pulse audible, got " .. musicPlaying("game") .. " game / " .. musicPlaying("menu") .. " menu")
 
 local continueTested, pausedTested, narrowTested = false, false, false
 local minHp = 1e9
@@ -445,8 +494,12 @@ for run = 1, runs do
                 assert(game.state == "paused"); key("escape"); assert(game.state == "shop", "resume to shop")
                 key("escape"); game:activate("mainmenu"); frame()
                 assert(game.state == "menu" and game.savedRun, "saved run not offered")
-                assert(game:menuItems()[1].id == "continue", "continue item missing")
+                assert(game:menuItems()[1].id == "play", "play item missing")
                 key("return")
+                assert(game.menuPage == "play" and game:menuItems()[1].id == "continue", "continue item missing")
+                key("escape"); assert(game.menuPage == "main", "back from play page")
+                key("return"); frame()
+                assert(game.menuPage == "play"); key("return") -- "Continue"
                 assert(game.state == "shop" and Run.serialize(game.run) == snapshot, "continue restored a different run")
                 for _ = 1, 30 do frame() end
             end
@@ -485,8 +538,10 @@ for run = 1, runs do
         assert(frames < 60 * 2400, "run did not end")
     end
     assert(not files[Run.FILE], "save must be cleared when the run ends")
-    for _ = 1, 150 do frame() end -- animate end screen, music fades out
-    assert(musicPlaying() == 0, "music should stop after the run ends")
+    for _ = 1, 400 do frame() end -- animate end screen, music crossfades
+    local endTrack = game.state == "victory" and "menu" or "gameover"
+    assert(musicPlaying("game") == 0 and musicPlaying("boss") == 0 and musicPlaying(endTrack) == 1,
+        "end of run should hand over to the " .. endTrack .. " music")
     local r = game.run
     local inv = {}
     for _, w in ipairs(r.inv.weapons) do inv[#inv + 1] = w.type .. w.tier end
@@ -535,10 +590,17 @@ do
     assert(game.boss and game.boss.isBoss, "boss missing on wave 5")
     for _ = 1, 60 * 8 do frame(); game.player.hp = game.player.stats.maxHp end
     assert(#game.bullets > 0 or (audioStats.requested.bossfire or 0) > 0, "boss never attacked")
+    assert(Audio.musicTargets(game) == "boss" and musicPlaying("boss") == 1 and musicPlaying("game") == 0,
+        "boss music should replace the wave music")
     require("src.combat").damage(game, game.boss, game.boss.hp + 1, 1, 0, 0, { exact = true })
     for _ = 1, 60 * 5 do frame(); if game.state == "shop" then break end end
     assert(game.state == "shop" and game.run.wave == 6, "boss kill should end the wave: " .. game.state .. " wave " .. game.run.wave .. " boss hp " .. tostring(game.boss and game.boss.hp) .. " dead " .. tostring(game.boss and game.boss.dead))
     assert(game.lastReward.boss, "boss reward")
+    -- shop: reduced ambient version of the wave music, no rhythm layers
+    for _ = 1, 60 * 6 do frame() end
+    local want, levels = Audio.musicTargets(game)
+    assert(want == "game" and levels.ambient == 1 and levels.pulse == 0 and levels.bass == 0 and levels.seq == 0, "shop music mix")
+    assert(musicPlaying("boss") == 0 and musicPlaying("game") == 1, "shop should play only the ambient stem")
 end
 
 -- Crates: every content kind, full inventory goes to stash then flux
@@ -577,10 +639,12 @@ game:activate("restart"); for _ = 1, 90 do frame() end
 game.player.hp = 0.0001; game.player.invuln = 0
 game.player:takeDamage(1); frame()
 assert(game.state == "gameover" and (audioStats.requested.gameover or 0) >= 1, "gameover stinger")
-for _ = 1, 150 do frame() end
-assert(musicPlaying() == 0, "music should stop after game over")
+for _ = 1, 400 do frame() end
+assert(musicPlaying("gameover") == 1 and musicPlaying("game") == 0, "game over music should take over")
+for _ = 1, 60 * 26 do frame() end
+assert(musicPlaying() == 0, "game over music plays once and fades into silence")
 love.keypressed("return", "return"); for _ = 1, 60 do frame() end
-assert(game.state == "playing" and musicPlaying() == 2, "music after restart")
+assert(game.state == "playing" and musicPlaying("game") == 2, "music after restart: " .. game.state .. " game " .. musicPlaying("game") .. " gameover " .. musicPlaying("gameover"))
 
 game:activate("mainmenu"); frame()
 local qi = assert(menuIndex("quit"))
