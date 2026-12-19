@@ -26,6 +26,9 @@ function FX.reset()
     FX.flash = { 0, 0, 0, 0 } -- rgb + amount (additive)
     FX.chroma = 0
     FX.pulse = { x = 0, y = 0, age = -1 }
+    FX.ripples = {}  -- shock ripples on the floor grid { x, y, age, strength }, max 6
+    FX.lights = {}   -- short local light impulses on the floor { x, y, radius, intensity, life, color }
+    FX.ship = { stretch = 0, bank = 0, lastVx = 0, lastVy = 0, lastAngle = nil }
 end
 
 FX.time = 0
@@ -97,6 +100,19 @@ function FX.addTrauma(t)
     FX.trauma = min(1, FX.trauma + t)
 end
 
+-- Floor interaction: a ripple bends and lights the grid for a moment.
+function FX.addRipple(x, y, strength)
+    local list = FX.ripples
+    if #list >= 6 then table.remove(list, 1) end
+    list[#list + 1] = { x = x, y = y, age = 0, strength = strength }
+end
+
+function FX.addLight(x, y, radius, intensity, life, color)
+    local list = FX.lights
+    if #list >= 12 then table.remove(list, 1) end
+    list[#list + 1] = { x = x, y = y, radius = radius, intensity = intensity, life = life, maxLife = life, color = color }
+end
+
 function FX.flashScreen(r, g, b, a)
     local f = FX.flash
     if a > f[4] then f[1], f[2], f[3], f[4] = r, g, b, a end
@@ -134,8 +150,10 @@ function FX.event(name, a)
         local c = W.types[a.weapon].color
         if a.angle then
             sparks(a.x, a.y, c, 3, 200, 1.6, 0.15, cos(a.angle), sin(a.angle), 0.8)
+            if a.weapon == "laser" then FX.addLight(a.x, a.y, 70, 0.6, 0.12, c) end
         elseif a.weapon == "pulse" then
             glow(a.x, a.y, c, 40, 0.18)
+            FX.addRipple(a.x, a.y, 0.35)
         end
     elseif name == "hit" then
         if a.dot then
@@ -152,7 +170,13 @@ function FX.event(name, a)
         glow(a.x, a.y, c, a.radius * (big and 5 or 3.2), big and 0.35 or 0.2)
         ring(a.x, a.y, c, a.radius * (big and 4.5 or 2.6), big and 0.5 or 0.32, big and 4 or 2.5)
         damageText(a.enemy, a.x, a.y - a.radius, a.dmg, a.roll)
-        if big then FX.addTrauma(0.2) else FX.addTrauma(0.012) end
+        if big then
+            FX.addTrauma(0.2)
+            FX.addRipple(a.x, a.y, a.boss and 1.2 or 0.45)
+            FX.addLight(a.x, a.y, a.radius * 5, 0.7, 0.3, c)
+        else
+            FX.addTrauma(0.012)
+        end
     elseif name == "explosion" then
         local small = a.kind == "bomblet"
         local c = a.kind == "wildfire" and FIRE or W.types.cluster.color
@@ -161,6 +185,10 @@ function FX.event(name, a)
         glow(a.x, a.y, { 1, 1, 0.9 }, a.radius * 0.5, 0.1)
         sparks(a.x, a.y, c, small and 5 or 14, small and 220 or 360, 2, small and 0.3 or 0.5)
         FX.addTrauma(small and 0.03 or 0.09)
+        if not small then
+            FX.addRipple(a.x, a.y, a.kind == "wildfire" and 0.35 or 0.6)
+            FX.addLight(a.x, a.y, a.radius * 1.8, 0.9, 0.35, c)
+        end
     elseif name == "freeze" then
         ring(a.x, a.y, ICE, a.radius * 2.2, 0.3, 2)
         sparks(a.x, a.y, ICE, 5, 120, 1.5, 0.35)
@@ -169,10 +197,13 @@ function FX.event(name, a)
         sparks(a.x, a.y, ICE, 16, 340, 2, 0.5)
         glow(a.x, a.y, ICE, a.radius * 4, 0.25)
         FX.addTrauma(0.05)
+        FX.addRipple(a.x, a.y, 0.35)
     elseif name == "hurt" then
         sparks(a.x, a.y, colors.hp, 18, 260, 2.2, 0.45)
         ring(a.x, a.y, colors.hp, 70, 0.3, 3)
         FX.addTrauma(0.45)
+        FX.addRipple(a.x, a.y, 0.9)
+        FX.addLight(a.x, a.y, 120, 0.8, 0.3, colors.hp)
         FX.flashScreen(colors.hp[1], colors.hp[2] * 0.4, colors.hp[3] * 0.5, 0.22)
         FX.chroma = max(FX.chroma, 0.006)
         if #FX.texts < fxc.maxTexts then
@@ -187,6 +218,8 @@ function FX.event(name, a)
         ring(a.x, a.y, c, 90, 0.45, 3)
         sparks(a.x, a.y, c, 24, 320, 2.2, 0.6)
         glow(a.x, a.y, c, 80, 0.3)
+        FX.addRipple(a.x, a.y, a.powerup == "shockwave" and 1.4 or 0.5)
+        FX.addLight(a.x, a.y, 110, 0.8, 0.4, c)
         if a.powerup == "shockwave" then
             FX.addTrauma(0.4)
             FX.flashScreen(0.7, 1, 0.6, 0.25)
@@ -195,6 +228,7 @@ function FX.event(name, a)
         ring(a.x, a.y, colors.player, 120, 0.6, 4)
         ring(a.x, a.y, colors.accent, 80, 0.45, 3)
         sparks(a.x, a.y, colors.player, 30, 300, 2.2, 0.7)
+        FX.addRipple(a.x, a.y, 1.0)
         FX.flashScreen(0.4, 0.9, 1, name == "revive" and 0.4 or 0.2)
     elseif name == "wave" then
         FX.addTrauma(0.22)
@@ -203,6 +237,7 @@ function FX.event(name, a)
         FX.flashScreen(0.4, 0.9, 1, 0.2)
     elseif name == "bossspawn" then
         ring(a.x, a.y, colors.magenta, 220, 0.9, 5)
+        FX.addRipple(a.x, a.y, 1.3)
         FX.addTrauma(0.5)
         FX.flashScreen(1, 0.2, 0.6, 0.3)
         FX.chroma = max(FX.chroma, 0.01)
@@ -215,6 +250,8 @@ function FX.event(name, a)
         for k = 0, 2 do ring(a.x, a.y, k == 1 and colors.accent or a.color, 200 + k * 120, 0.8 + k * 0.25, 5) end
         sparks(a.x, a.y, a.color, 70, 600, 2.6, 1.2)
         sparks(a.x, a.y, colors.accent, 40, 500, 2.6, 1.2)
+        FX.addRipple(a.x, a.y, 1.6)
+        FX.addLight(a.x, a.y, 260, 1.0, 0.6, a.color)
         FX.addTrauma(0.8)
         FX.flashScreen(1, 0.85, 0.6, 0.45)
         FX.chroma = max(FX.chroma, 0.014)
@@ -278,6 +315,16 @@ function FX.update(dt, game)
         FX.pulse.age = FX.pulse.age + dt
         if FX.pulse.age > 1.4 then FX.pulse.age = -1 end
     end
+    for i = #FX.ripples, 1, -1 do
+        local r = FX.ripples[i]
+        r.age = r.age + dt
+        if r.age > 0.75 then table.remove(FX.ripples, i) end
+    end
+    for i = #FX.lights, 1, -1 do
+        local l = FX.lights[i]
+        l.life = l.life - dt
+        if l.life <= 0 then table.remove(FX.lights, i) end
+    end
     if frozen then return end
 
     for _, p in ipairs(FX.particles) do
@@ -302,22 +349,57 @@ function FX.update(dt, game)
     end
     compact(FX.texts)
 
-    -- player afterimage trail + engine sparks while moving
+    -- movement feedback: ribbon trail, speed-dependent energy motes, ship stretch/bank
     local p = game.player
-    if game.state == "playing" and p.hp > 0 then
+    local ship = FX.ship
+    local trail = FX.trail
+    for i = #trail, 1, -1 do
+        local tp = trail[i]
+        tp.age = tp.age + dt
+        if tp.age > 0.3 then trail[i] = nil end
+    end
+    if (game.state == "playing" or game.state == "waveclear") and p.hp > 0 and dt > 0 then
         local speed = sqrt(p.vx * p.vx + p.vy * p.vy)
+        local maxSpeed = max(1, p.stats.speed)
+        local k = min(1, speed / maxSpeed)
+        -- tail of the ship, where the ribbon starts
+        local tx, ty = p.x - cos(p.angle) * p.radius * 0.85, p.y - sin(p.angle) * p.radius * 0.85
         FX.trailTimer = FX.trailTimer - dt
-        if FX.trailTimer <= 0 then
-            FX.trailTimer = 0.035
-            table.insert(FX.trail, 1, { x = p.x, y = p.y, angle = p.angle, speed = speed })
-            if #FX.trail > 7 then FX.trail[#FX.trail] = nil end
+        if FX.trailTimer <= 0 and speed > 25 then
+            FX.trailTimer = 0.016
+            table.insert(trail, 1, { x = tx, y = ty, age = 0, k = k })
+            if #trail > 20 then trail[#trail] = nil end
+        elseif trail[1] and speed > 25 then
+            trail[1].x, trail[1].y = tx, ty -- keep the head glued to the ship
         end
-        if speed > 60 and random() < dt * 40 * settings.particles then
-            local bx, by = p.x - cos(p.angle) * p.radius, p.y - sin(p.angle) * p.radius
-            sparks(bx, by, colors.player, 1, 90, 1.5, 0.3, -cos(p.angle), -sin(p.angle), 0.6)
+        -- energy motes: count, size and speed grow with velocity, fade when standing
+        if k > 0.25 and random() < dt * 55 * k * k * settings.particles then
+            local back = p.angle + pi + (random() - 0.5) * 0.9
+            local sp = 30 + random() * 90 * k
+            local life = 0.25 + random() * 0.45
+            add({ kind = "mote", x = tx + (random() - 0.5) * 6, y = ty + (random() - 0.5) * 6,
+                  vx = cos(back) * sp + p.vx * 0.15, vy = sin(back) * sp + p.vy * 0.15,
+                  life = life, maxLife = life, size = 1.2 + random() * 2.2 * k, angle = random() * TWO_PI,
+                  spin = (random() - 0.5) * 8, color = random() < 0.3 and colors.text or colors.player, drag = 3 })
         end
+        -- acceleration along the heading stretches the ship, braking squashes it
+        local ax = (p.vx - ship.lastVx) / dt
+        local ay = (p.vy - ship.lastVy) / dt
+        local fwd = ax * cos(p.angle) + ay * sin(p.angle)
+        local target = max(-0.14, min(0.14, fwd / 2600))
+        ship.stretch = ship.stretch + (target - ship.stretch) * min(1, dt * 10)
+        -- turning banks the ship (narrower silhouette, light shifts)
+        local turn = 0
+        if ship.lastAngle then turn = ((p.angle - ship.lastAngle + pi) % (2 * pi) - pi) / dt end
+        local bank = max(-1, min(1, turn / 9))
+        ship.bank = ship.bank + (bank - ship.bank) * min(1, dt * 8)
+        ship.lastVx, ship.lastVy, ship.lastAngle = p.vx, p.vy, p.angle
+        ship.speedK = (ship.speedK or 0) + (k - (ship.speedK or 0)) * min(1, dt * 6)
     else
-        FX.trail = {}
+        ship.stretch = ship.stretch * max(0, 1 - dt * 8)
+        ship.bank = ship.bank * max(0, 1 - dt * 8)
+        ship.speedK = (ship.speedK or 0) * max(0, 1 - dt * 6)
+        ship.lastVx, ship.lastVy, ship.lastAngle = p.vx, p.vy, p.angle
     end
 end
 

@@ -139,7 +139,7 @@ Synergien ändern die Mechanik, nicht nur Zahlen. Sie sind aktiv, sobald beide W
 
 ### Kisten und Power-ups
 
-Während einer Welle erscheinen alle 18–30 s Kisten in 220–480 Einheiten Abstand. Ein Pfeil am Bildrand zeigt die Richtung, nach 25 s verschwinden sie. Inhalt:
+Während einer Welle erscheinen alle 18–30 s Kisten in 220–480 Einheiten Abstand. Liegt eine Kiste außerhalb des Bildes, zeigt ein magentafarbener Indikator am Bildrand die Richtung: eine runde Plakette mit Kistensymbol, ein Pfeil und ein dezenter Puls. Er hält Abstand zu Rand und HUD und blendet aus, sobald die Kiste sichtbar ist. Nach 25 s verschwinden die Kisten. Inhalt:
 
 - Flux, Reparatur (35 % LP), Waffe, Modul
 - Power-ups: Overdrive (+60 % Angriffstempo), Phasenschild (unverwundbar), Flux-Magnet, Zeitlupe (Gegner und Geschosse 60 % langsamer), Überladung (+50 % Schaden), Schockwelle
@@ -217,6 +217,13 @@ tools/check_shaders.lua  Kompiliert alle Shader mit glslangValidator
   - Für Fließtext, Buttons und kleine Texte dient die eingebaute TrueType-Schrift von LÖVE (Bitstream Vera Sans). Sie ist ruhiger und auch klein gut lesbar.
   - Bei beiden Schriften ist `y` die Oberkante der Großbuchstaben, damit Layouts beide mischen können.
 - **Panels:** Shop-Karten und Slots haben abgeschrägte Ecken. Menü-Buttons und Einstellungen sind abgerundet.
+- **Körper mit Tiefe** (`src/solid.lua`): Spieler, Gegner, Flux, Kisten, Satelliten und Frostgeschosse sind gefüllte, facettierte Formen.
+  - Ein festes Licht von oben links beleuchtet jede Kante als eigene Facette. Zur Mitte hin geht sie in einen hellen Energiekern über.
+  - Kanten, die nach unten zeigen, werden extrudiert und bilden eine dunklere Seitenwand. Darunter liegt ein weicher Bodenschatten.
+  - Eine dunkle Außenkante trennt überlappende Körper, eine helle Kante markiert die beleuchtete Seite.
+  - Innere Elemente sind animiert: der Ring der Drohne pulsiert, im Sechseck dreht ein Innen-Sechseck gegenläufig, Bosse haben mehrere gegenläufige Ebenen.
+  - Glow ist reduziert: Nur Bosse haben einen Halo, und Bloom ist schwächer eingestellt.
+- **Gegner bleiben unterscheidbar:** rote Kugel-Drohne, oranges Dreieck, violettes Sechseck, Bosse mit eigenen Polygonen.
 
 ### Hauptmenü (`src/menu.lua`)
 
@@ -246,8 +253,11 @@ tools/check_shaders.lua  Kompiliert alle Shader mit glslangValidator
 
 | Stufe | Inhalt |
 |---|---|
-| Hintergrund-Shader | Farbverlauf, langsam treibender Nebel mit Parallax, Welt-Raster, Vignette. Am Wellenende läuft ein Lichtring durch das Raster. |
-| Parallax-Staub | drei Sternenebenen mit unterschiedlicher Tiefe, leichtes Funkeln |
+| Ferne Ebene (Shader) | dunkler Farbverlauf und Nebel, nur über die Zeit animiert. Kamera und Spieler verändern hier weder Farbe noch Form. |
+| Mittlere Ebene (Screen Space) | wenig Staub in drei Tiefen und große, schwache Drahtgitter-Formen. Sie scrollen langsamer als die Welt (Parallax 0,12–0,4) und reagieren nicht auf Screen Shake. |
+| Spielfläche (Shader) | Raster mit 64er- und 256er-Linien, fest in Weltkoordinaten verankert. Es scrollt mit der Kamera und dem Screen Shake und liefert so räumliche Referenzpunkte. Lokale Lichter (Spieler, Explosionen, Laser-Mündungen, Bomben, Frostgeschosse) heben die Linien an. Schockwellen (Explosionen, starke Kills, Treffer am Spieler, Bosse, Puls-Waffe, Kisten) biegen das Raster kurz und lassen es aufleuchten, höchstens 6 gleichzeitig. Am Wellenende läuft ein Lichtring durch das Raster. |
+| Welt | Schatten, facettierte Körper, Effekte; dazu Screen Shake |
+| Overlays (Screen Space) | Kistenindikatoren, UI |
 | Bloom | Bright Pass und Gauß-Blur in 1/4-Auflösung (günstig auf Mobile). Er wirkt nur auf die Welt, die UI bleibt scharf. |
 | CRT | Scanlines, Film Grain, sehr leichte chromatische Aberration am Rand, Vignette |
 | Flash | additive Farbblitze bei Treffer, Wellenstart, Wellenende, Boss, Schockwelle, Sieg und Game over |
@@ -263,6 +273,12 @@ Sind CRT und Bloom auf 0 %, werden keine Canvases genutzt. Das ist der günstigs
 - **Flux:** goldene Splitter springen aus Gegnern, fliegen mit Leuchtspur zum Spieler. Aufeinanderfolgende Pickups steigen tonal (Combo).
 - **Schadenszahlen:** wachsen mit dem Schaden, starke Würfe gold, schnelle Treffer auf denselben Gegner werden zusammengefasst.
 - **Screen Shake:** Trauma-Modell mit weichem Rauschen.
+- **Kamera:** weich nachgeführt, mit leichtem Vorausblick in Bewegungsrichtung (höchstens 52 Einheiten, `config.camera`). Zwei Glättungsstufen erster Ordnung, deshalb schwingt nichts nach. Der Spieler sitzt beim Laufen etwas hinter der Bildmitte.
+- **Bewegung:**
+  - Eine kurze Leuchtspur hinter dem Schiff verjüngt sich und läuft nach dem Anhalten aus.
+  - Energiepartikel hängen von der Geschwindigkeit ab: Menge, Größe und Tempo wachsen mit ihr.
+  - Das Schiff streckt sich beim Beschleunigen, staucht beim Abbremsen und neigt sich in Kurven.
+  - Es schwebt über seinem Schatten. Der Triebwerkskern wird mit der Geschwindigkeit heller.
 - **Wellen:** Banner „Welle N“ beim Start (Bosswellen in Magenta mit Bossname), Strahlenkranz und Raster-Puls beim Wellenende.
 - **Shop-Karten:** fallen versetzt mit Federung ins Bild; beim Reroll drehen sie sich um (Kartenrückseite); Kauf: Karte federt, „−Preis ◆“ steigt auf, „Verkauft“-Stempel springt auf; unbezahlbar: Karte wackelt mit Fehlerton; gesperrt: cyan Glow und Schloss-Animation. Seltenheit: Lauflicht am Rand, Funkeln und pulsierender Glow.
 - **Slots:** federn bei Kauf, Kombinieren und Ausrüsten; Stufen-Punkte; goldenes Dreieck bei möglicher Kombination; Tooltip mit Werten.
@@ -282,7 +298,8 @@ Für schwache Hardware: Screen Effects und Bloom auf 0 % schalten nur die Canvas
 
 - Die Welt wird nach Blend-Modus gruppiert gezeichnet: erst alle additiven Glows, dann alle festen Formen. So bleibt das automatische Batching von LÖVE 11 wirksam.
 - Gemessen (vor dem Wellen-Umbau) mit 320 Gegnern, 40 Projektilen, 150 Kristallen, 900 Partikeln und 60 Schadenszahlen: 18 Blend-Wechsel pro Frame, ca. 1,8 ms CPU für die Welt (LuaJIT, GPU gestubbt). Waffeneffekte kommen als eigene Blend-Gruppen dazu.
-- Ohne Bloom bekommen die Gegner einen zweiten Halo, damit sie trotzdem leuchten. Mit Bloom reicht einer.
+- Facettierte Körper laufen über einen Dreiecks-Batcher (`src/batch.lua`): ein gestreamtes Mesh, beschrieben per FFI, ein Draw-Call pro Objektgruppe. Pro Gegner bleiben drei bis vier Linienaufrufe für Kanten und Innenelement.
+- Gemessen im echten LÖVE mit 350 Gegnern: ca. 5–7 ms CPU für `love.draw` (Desktop, LuaJIT). Den GPU-Anteil kann der Offscreen-Treiber nicht realistisch messen.
 
 ### Shader prüfen
 

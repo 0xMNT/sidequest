@@ -47,6 +47,7 @@ local function newCanvas(w, h)
     assert(w >= 1 and h >= 1, "canvas size")
     return { isCanvas = true, getDimensions = function() return w, h end }
 end
+local batchStats = { verts = 0, flushes = 0 }
 local meshCount = 0
 local graphics = setmetatable({
     getDimensions = function() return W, H end,
@@ -60,11 +61,26 @@ local graphics = setmetatable({
         assert(d.isImageData)
         return { isImage = true, setFilter = function() end, getWidth = function() return d.w end }
     end,
-    newMesh = function(verts, mode)
+    newMesh = function(a, b, mode, usage)
+        meshCount = meshCount + 1
+        if type(b) == "number" then -- (format, count, mode, usage): streamed batch mesh
+            assert(type(a) == "table" and b > 0, "mesh format/count")
+            local cap = b
+            local m = { isMesh = true, cap = cap }
+            function m:setVertices(list, start, count)
+                assert(start == 1 and count and count <= cap, "batch upload range")
+                for i = 1, count, 97 do checkNums("batch vertex", unpack(list[i])) end -- sample
+                batchStats.verts = batchStats.verts + count
+                batchStats.flushes = batchStats.flushes + 1
+            end
+            function m:setDrawRange(s, c) assert(s == 1 and c <= cap, "draw range") end
+            return m
+        end
+        local verts = a
+        mode = b
         assert(type(verts) == "table" and #verts > 0, "mesh needs vertices")
         for _, v in ipairs(verts) do checkNums("mesh vertex", v) end
         assert(mode == "triangles" or mode == "fan" or mode == "strip", "mesh mode")
-        meshCount = meshCount + 1
         return { isMesh = true }
     end,
     shear = function(kx, ky) checkNums("shear", kx, ky) end,
@@ -657,6 +673,8 @@ for k, v in pairs(audioStats.requested) do names[#names + 1] = k .. "=" .. v end
 table.sort(names)
 print("requested effects (last tests): " .. table.concat(names, " "))
 print(string.format("started sources: sfx %d, music %d", audioStats.plays.sfx or 0, audioStats.plays.music or 0))
+assert(batchStats.flushes > 0 and batchStats.verts > 0, "solid shapes never went through the triangle batch")
+print(string.format("triangle batch: %d flushes, %d vertices", batchStats.flushes, batchStats.verts))
 print(string.format("max effect voices %d (cap %d), max music stem volume %.2f",
     audioStats.maxVoices, require("src.config").audio.maxVoices, audioStats.maxMusicVolume))
 local sl = {}

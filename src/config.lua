@@ -17,6 +17,7 @@ config.colors = {
     textDim    = { 0.52, 0.56, 0.76 },
     accent     = { 1.00, 0.80, 0.30 },
     magenta    = { 1.00, 0.32, 0.82 },
+    crateIndicator = { 1.00, 0.38, 0.92 }, -- magenta: distinct from flux gold, violet tanks and red drones
     damage     = { 1.00, 1.00, 1.00 },
     panel      = { 0.06, 0.05, 0.13, 0.94 },
     panelEdge  = { 0.32, 0.30, 0.58 },
@@ -105,9 +106,17 @@ config.effects = {
     traumaDecay = 1.6,
 }
 
+-- Camera feel (view only; does not change gameplay).
+config.camera = {
+    follow = 9,       -- follow rate per second (higher = tighter)
+    lookAhead = 0.2,  -- seconds of velocity the view leads by
+    lookMax = 52,     -- maximum lead in world units
+    lookSpeed = 3.5,  -- how fast the lead builds up and settles
+}
+
 config.video = {
-    bloomThreshold = 0.5, -- brightness where glow starts
-    bloomStrength = 1.15, -- at bloom setting 100 %
+    bloomThreshold = 0.55, -- brightness where glow starts
+    bloomStrength = 0.9,  -- at bloom setting 100 % (kept low: crisp solid shapes)
     bloomDownscale = 4,   -- bloom canvases are 1/4 resolution (cheap on mobile)
     scanlineSpacing = 3,  -- screen pixels per scanline at 720p
 }

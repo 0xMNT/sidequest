@@ -125,6 +125,7 @@ function Game:newRun(run)
     self.run = run or Run.new()
     self.player = Player.new(0, 0)
     self.camX, self.camY = 0, 0
+    self.lookX, self.lookY = 0, 0
     self.waveDef = Waves.get(self.run.wave)
     self.waveTime = 0
     self.weapons = nil
@@ -277,11 +278,22 @@ function Game:update(dt, moveX, moveY)
     end
 end
 
+-- Camera: two first-order smoothing stages (look-ahead offset, then follow), which
+-- cannot overshoot. The look-ahead leads slightly in the movement direction, so the
+-- player sits a little behind the screen center while moving. View only: gameplay
+-- never reads the camera.
 function Game:followCamera(dt)
     local p = self.player
-    local follow = min(1, dt * 10)
-    self.camX = self.camX + (p.x - self.camX) * follow
-    self.camY = self.camY + (p.y - self.camY) * follow
+    local cc = config.camera
+    local lx, ly = p.vx * cc.lookAhead, p.vy * cc.lookAhead
+    local len = math.sqrt(lx * lx + ly * ly)
+    if len > cc.lookMax then lx, ly = lx / len * cc.lookMax, ly / len * cc.lookMax end
+    local lk = min(1, dt * cc.lookSpeed)
+    self.lookX = (self.lookX or 0) + (lx - (self.lookX or 0)) * lk
+    self.lookY = (self.lookY or 0) + (ly - (self.lookY or 0)) * lk
+    local follow = min(1, dt * cc.follow)
+    self.camX = self.camX + (p.x + self.lookX - self.camX) * follow
+    self.camY = self.camY + (p.y + self.lookY - self.camY) * follow
 end
 
 function Game:updateWaveClear(dt)

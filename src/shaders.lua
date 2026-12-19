@@ -5,14 +5,19 @@ local S = {}
 -- Animated backdrop in one pass: gradient, drifting nebula, world grid,
 -- level-up pulse ring and vignette. Drawn as a unit quad scaled to the screen.
 S.background = [[
-extern vec2 cam;        // world position at the screen center, modulo 1024 (grid period
-                        // divides 1024; keeps numbers small for mediump GPUs)
-extern vec2 nebula;     // slow parallax offset for the nebula, precomputed on the CPU
+// Two layers in one pass:
+//  far:  dark gradient + nebula, animated by time only (never by camera or player)
+//  floor: world-anchored grid that scrolls with the camera (spatial reference),
+//         lit by a few local lights and bent by short-lived shock ripples.
+extern vec2 cam;        // world position at the screen center incl. shake, modulo 1024
+extern vec2 nebula;     // time drift of the nebula, modulo 512
 extern vec2 view;       // screen size in pixels
 extern float scale;     // pixels per world unit
-extern float time;
-extern vec3 pulse;      // offset from screen center (world units) x, y, age in s (< 0: off)
 extern float detail;    // 0..1 nebula strength
+extern vec3 pulse;      // wave-clear ring: offset from screen center (world), age (< 0: off)
+extern vec4 ripples[6]; // offset from screen center (world) xy, age, strength (0: off)
+extern vec4 lights[6];  // offset xy, radius, intensity (0: off)
+extern vec3 lightCol[6];
 
 float hash(vec2 p) {
     p = fract(p * vec2(0.1031, 0.1030));
@@ -36,33 +41,62 @@ float gridLine(vec2 world, float cell, float width) {
 vec4 effect(vec4 color, Image tex, vec2 tc, vec2 sc) {
     vec2 px = tc * view;
     vec2 offset = (px - view * 0.5) / scale;
-    vec2 world = cam + offset;
 
-    vec3 col = mix(vec3(0.085, 0.035, 0.17), vec3(0.018, 0.018, 0.06), tc.y);
-    col += vec3(0.05, 0.02, 0.09) * (1.0 - length(tc - vec2(0.5, 0.35)) * 1.4);
-
-    // nebula with parallax (moves slower than the world)
-    vec2 np = nebula + offset * 0.0021 + vec2(time * 0.012, time * 0.007);
+    // far layer: deep, dark gradient; nebula drifts with time only
+    vec3 col = mix(vec3(0.030, 0.014, 0.068), vec3(0.006, 0.007, 0.022), tc.y);
+    vec2 np = nebula + (px / view.y) * 1.6;
     float n = noise(np) * 0.62 + noise(np * 2.03 + 7.1) * 0.38;
-    n = smoothstep(0.42, 0.95, n) * detail;
-    vec3 tint = mix(vec3(0.42, 0.08, 0.50), vec3(0.04, 0.30, 0.50), noise(np * 0.45 + 13.0));
-    col += tint * n * 0.32;
+    n = smoothstep(0.5, 0.97, n) * detail;
+    vec3 tint = mix(vec3(0.30, 0.06, 0.40), vec3(0.03, 0.22, 0.40), noise(np * 0.45 + 13.0));
+    col += tint * n * 0.16;
+
+    // floor: shock ripples bend the grid locally and light it up
+    vec2 warp = vec2(0.0);
+    float rippleGlow = 0.0;
+    for (int i = 0; i < 6; i++) {
+        vec4 r = ripples[i];
+        if (r.w > 0.0) {
+            vec2 dv = offset - r.xy;
+            float d = length(dv) + 0.001;
+            float radius = r.z * 520.0;
+            float band = exp(-abs(d - radius) * 0.035) * max(0.0, 1.0 - r.z / 0.75) * r.w;
+            warp += dv / d * band * 7.0;
+            rippleGlow += band;
+        }
+    }
+    vec2 world = cam + offset - warp;
 
     float minor = gridLine(world, 64.0, 1.1);
     float major = gridLine(world, 256.0, 1.6);
-    float grid = minor * 0.055 + major * 0.09;
+    float grid = minor * 0.07 + major * 0.12;
+
+    // local lights: brighten the grid (and a little of the floor) around them
+    vec3 lit = vec3(0.0);
+    float lightAmt = 0.0;
+    for (int i = 0; i < 6; i++) {
+        vec4 l = lights[i];
+        if (l.w > 0.0) {
+            vec2 dv = (offset - l.xy) / l.z;
+            float k = l.w * exp(-dot(dv, dv) * 2.2);
+            lit += lightCol[i] * k;
+            lightAmt += k;
+        }
+    }
+    float lineBoost = 1.0 + lightAmt * 3.0 + rippleGlow * 4.0;
 
     if (pulse.z >= 0.0) {
         float r = pulse.z * 950.0;
         float d = abs(length(offset - pulse.xy) - r);
         float ring = exp(-d * 0.018) * max(0.0, 1.0 - pulse.z / 1.3);
         grid += ring * (minor + major) * 0.9;
-        col += vec3(1.0, 0.8, 0.35) * ring * 0.07;
+        col += vec3(1.0, 0.8, 0.35) * ring * 0.05;
     }
-    col += vec3(0.35, 0.48, 1.0) * grid;
+    vec3 lineCol = mix(vec3(0.30, 0.42, 1.0), lit / max(lightAmt, 0.001), min(0.6, lightAmt));
+    col += lineCol * grid * lineBoost;
+    col += lit * 0.035 + vec3(0.25, 0.4, 1.0) * rippleGlow * 0.025;
 
     vec2 v = tc - 0.5;
-    col *= 1.0 - dot(v, v) * 0.55;
+    col *= 1.0 - dot(v, v) * 0.7;
     return vec4(col, 1.0);
 }
 ]]
