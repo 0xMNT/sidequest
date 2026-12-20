@@ -1,34 +1,35 @@
 -- Typography: two families, both without asset files.
--- * pixel:  the procedural retro font (src/font.lua) for titles, logo and big numbers.
--- * smooth: LÖVE's built-in TrueType font (Bitstream Vera Sans) for readable UI text.
+-- * display: a procedural geometric sans (src/geofont.lua, capitals) for titles,
+--   headings, buttons, labels and numbers.
+-- * smooth: LÖVE's built-in TrueType font (Bitstream Vera Sans) for body text.
 -- All positions are virtual units. `y` is the top of the capital letters for both
 -- families, so layouts can mix them without per-font offsets.
-local Font = require("src.font")
+local Geo = require("src.geofont")
 
 local lg = love.graphics
 local floor, max = math.floor, math.max
 
 local Typo = {}
 
--- pixel: cap height in virtual units (glyph dots snap to whole pixels)
+-- pixel (display family): cap height in virtual units
 -- smooth: font size in virtual units
 local STYLES = {
     small    = { smooth = 15 },
     normal   = { smooth = 19 },
-    button   = { smooth = 21 },
-    heading  = { smooth = 26 },
-    large    = { pixel = 32 },
-    title    = { pixel = 70 },
-    logo     = { pixel = 44 },
-    hudSmall = { pixel = 12 },
-    hud      = { pixel = 18 },
+    button   = { pixel = 15 },
+    heading  = { pixel = 20 },
+    large    = { pixel = 30 },
+    title    = { pixel = 60 },
+    logo     = { pixel = 50 },
+    hudSmall = { pixel = 11 },
+    hud      = { pixel = 17 },
 }
 Typo.STYLES = STYLES
 
 local CAP = 0.729 -- Vera Sans cap height per em
 
 local fonts, info = {}, {}
-local pixelCache, smoothCache = {}, {}
+local geoCache, smoothCache = {}, {}
 local scale = 1
 
 -- Glyphs the smooth font lacks.
@@ -38,10 +39,10 @@ function Typo.resize(s)
     scale = s
     for key, st in pairs(STYLES) do
         if st.pixel then
-            local k = max(1, floor(st.pixel * s / 7 + 0.5))
-            pixelCache[k] = pixelCache[k] or Font.new(k)
-            fonts[key] = pixelCache[k]
-            info[key] = { pixel = true, dots = k, cap = 7 * k / s, line = 10 * k / s }
+            local px = max(6, floor(st.pixel * s + 0.5))
+            geoCache[px] = geoCache[px] or Geo.new(px)
+            fonts[key] = geoCache[px]
+            info[key] = { pixel = true, px = px, cap = px / s, line = px * 1.7 / s }
         else
             local px = max(6, floor(st.smooth * s + 0.5))
             if not smoothCache[px] then
@@ -64,7 +65,7 @@ function Typo.isPixel(key) return info[key].pixel end
 -- Text as it will be printed: capitals for the pixel font, glyph fallbacks for the smooth one.
 function Typo.prep(key, str)
     str = tostring(str)
-    if info[key].pixel then return Font.upper(str) end
+    if info[key].pixel then return Geo.prep(str) end
     return (str:gsub("[\226][\128-\191][\128-\191]", SUBST))
 end
 
@@ -95,7 +96,7 @@ function Typo.textCentered(key, str, x, y, s)
     local f, i = fonts[key], info[key]
     local k = (s or 1) / scale
     lg.setFont(f)
-    local oy = i.pixel and 3.5 * i.dots or (i.top + i.cap / 2) * scale
+    local oy = i.pixel and i.px / 2 or (i.top + i.cap / 2) * scale
     lg.print(str, x, y, 0, k, k, f:getWidth(str) / 2, oy)
 end
 

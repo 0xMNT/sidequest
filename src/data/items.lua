@@ -1,5 +1,6 @@
 -- Shop items besides weapons: attribute upgrades, weapon upgrades, passive
 -- modules, rare specials; plus temporary power-ups from crates.
+local P = require("src.config").palette
 local I = {}
 
 -- Attribute upgrades: value scales with the rolled rarity (rarityValue).
@@ -72,12 +73,12 @@ I.specialOrder = { "nanoarmor", "prototype", "phoenix", "catalyst" }
 
 -- Temporary power-ups from crates.
 I.powerups = {
-    rapid     = { name = "Overdrive",   duration = 8, desc = "+60% attack speed", color = { 1.0, 0.8, 0.3 } },
-    invuln    = { name = "Phase Shield", duration = 5, desc = "Invulnerable", color = { 0.4, 1.0, 1.0 } },
-    magnet    = { name = "Flux Magnet", duration = 10, desc = "Pulls in all flux", color = { 1.0, 0.78, 0.25 } },
-    slowmo    = { name = "Slow Motion", duration = 6, desc = "Enemies 60% slower", color = { 0.6, 0.6, 1.0 } },
-    damage    = { name = "Overcharge",  duration = 8, desc = "+50% damage", color = { 1.0, 0.35, 0.45 } },
-    shockwave = { name = "Shockwave",   duration = 0, desc = "Massive blast wave", color = { 0.72, 1.0, 0.6 } },
+    rapid     = { name = "Overdrive",   duration = 8, desc = "+60% attack speed", color = P.ochre },
+    invuln    = { name = "Phase Shield", duration = 5, desc = "Invulnerable", color = P.blue },
+    magnet    = { name = "Flux Magnet", duration = 10, desc = "Pulls in all flux", color = P.green },
+    slowmo    = { name = "Slow Motion", duration = 6, desc = "Enemies 60% slower", color = P.violet },
+    damage    = { name = "Overcharge",  duration = 8, desc = "+50% damage", color = P.red },
+    shockwave = { name = "Shockwave",   duration = 0, desc = "Massive blast wave", color = P.ink },
 }
 I.powerupOrder = { "rapid", "invuln", "magnet", "slowmo", "damage", "shockwave" }
 

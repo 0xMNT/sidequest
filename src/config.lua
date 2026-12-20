@@ -5,31 +5,57 @@ local config = {}
 config.title = "NEON SURVIVOR"
 config.virtualHeight = 720 -- logical height; logical width follows the aspect ratio
 
--- Palette: deep indigo night, cyan player, warm enemies, gold flux.
+-- Palette (Bauhaus / editorial print): the only place where colors are defined.
+-- Everything else derives from these swatches with config.mix.
+local function hex(h)
+    return { tonumber(h:sub(2, 3), 16) / 255, tonumber(h:sub(4, 5), 16) / 255, tonumber(h:sub(6, 7), 16) / 255 }
+end
+function config.mix(a, b, k, alpha)
+    return { a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k, a[3] + (b[3] - a[3]) * k, alpha }
+end
+local P = {
+    paper  = hex("#EDE5D2"), -- background
+    ink    = hex("#292820"), -- outlines, text, shadows
+    blue   = hex("#315D78"), -- player
+    red    = hex("#C74E42"), -- regular enemies, damage
+    ochre  = hex("#D9A441"), -- fast enemies, accents
+    violet = hex("#806B98"), -- elite enemies
+    green  = hex("#4F8569"), -- flux and resources
+    grid   = hex("#C9C0AA"), -- secondary surfaces, grid
+}
+P.white  = { 1, 1, 1 }
+P.card   = config.mix(P.paper, P.white, 0.55)   -- printed card stock
+P.deep   = config.mix(P.paper, P.grid, 0.55)    -- recessed paper
+P.soft   = config.mix(P.ink, P.paper, 0.42)     -- secondary text
+P.shadow = config.mix(P.ink, P.paper, 0.18)     -- hard drop shadows
+P.sky    = config.mix(P.blue, P.paper, 0.38)    -- ice, light blue
+P.orange = config.mix(P.red, P.ochre, 0.5)      -- explosions
+config.palette = P
+
 config.colors = {
-    background = { 0.03, 0.025, 0.08 },
-    player     = { 0.25, 0.95, 1.00 },
-    projectile = { 0.80, 1.00, 1.00 },
-    xp         = { 0.45, 1.00, 0.55 },
-    flux       = { 1.00, 0.78, 0.28 },
-    hp         = { 1.00, 0.28, 0.45 },
-    text       = { 0.93, 0.95, 1.00 },
-    textDim    = { 0.52, 0.56, 0.76 },
-    accent     = { 1.00, 0.80, 0.30 },
-    magenta    = { 1.00, 0.32, 0.82 },
-    crateIndicator = { 1.00, 0.38, 0.92 }, -- magenta: distinct from flux gold, violet tanks and red drones
-    damage     = { 1.00, 1.00, 1.00 },
-    panel      = { 0.06, 0.05, 0.13, 0.94 },
-    panelEdge  = { 0.32, 0.30, 0.58 },
+    background = P.paper,
+    player     = P.blue,
+    projectile = P.sky,
+    xp         = P.green,
+    flux       = P.green,
+    hp         = P.red,
+    text       = P.ink,
+    textDim    = P.soft,
+    accent     = P.ochre,
+    magenta    = P.red,     -- boss / warning accent
+    crateIndicator = P.ink, -- ink plate: distinct from flux green and all enemy colors
+    damage     = P.ink,
+    panel      = { P.card[1], P.card[2], P.card[3], 1 },
+    panelEdge  = P.ink,
 }
 
 -- Rarity / weapon tier labels and colors (index 1..4 = common..legendary).
 config.rarityOrder = { "common", "rare", "epic", "legendary" }
 config.rarity = {
-    common    = { label = "Common", color = { 0.58, 0.70, 0.98 } },
-    rare      = { label = "Rare",       color = { 0.25, 0.92, 1.00 } },
-    epic      = { label = "Epic",       color = { 1.00, 0.36, 0.86 } },
-    legendary = { label = "Legendary",  color = { 1.00, 0.80, 0.30 } },
+    common    = { label = "Common",     color = config.mix(P.grid, P.ink, 0.55) },
+    rare      = { label = "Rare",       color = P.blue },
+    epic      = { label = "Epic",       color = P.violet },
+    legendary = { label = "Legendary",  color = P.ochre },
 }
 
 config.player = {
@@ -43,15 +69,15 @@ config.player = {
 
 config.enemies = {
     grunt = {
-        label = "Drone", shape = "circle", color = { 1.00, 0.30, 0.42 },
+        label = "Drone", shape = "circle", color = P.red,
         radius = 13, hp = 15, speed = 95, damage = 10, flux = 1, mass = 1.0, spin = 0,
     },
     runner = {
-        label = "Dart", shape = "triangle", color = { 1.00, 0.62, 0.20 },
+        label = "Dart", shape = "triangle", color = P.ochre,
         radius = 11, hp = 7, speed = 205, damage = 6, flux = 1, mass = 0.6, faceTarget = true,
     },
     tank = {
-        label = "Bulwark", shape = "hexagon", color = { 0.66, 0.40, 1.00 },
+        label = "Bulwark", shape = "hexagon", color = P.violet,
         radius = 24, hp = 90, speed = 55, damage = 20, flux = 3, mass = 3.5, spin = 0.6,
     },
 }
@@ -114,14 +140,8 @@ config.camera = {
     lookSpeed = 3.5,  -- how fast the lead builds up and settles
 }
 
-config.video = {
-    bloomThreshold = 0.55, -- brightness where glow starts
-    bloomStrength = 0.9,  -- at bloom setting 100 % (kept low: crisp solid shapes)
-    bloomDownscale = 4,   -- bloom canvases are 1/4 resolution (cheap on mobile)
-    scanlineSpacing = 3,  -- screen pixels per scanline at 720p
-}
-
--- Defaults of all persistent settings (0..1 or boolean).
+-- Defaults of all persistent settings (0..1 or boolean). crt and bloom have no
+-- effect in the print style; they stay so existing save files load unchanged.
 config.settingsDefaults = {
     master = 0.8, music = 0.6, sfx = 0.8, mute = false,
     crt = 0.6, bloom = 0.7, shake = 1.0, particles = 1.0,

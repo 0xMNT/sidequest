@@ -1,23 +1,24 @@
 -- Wave definitions: 20 waves, a boss every fifth wave.
 -- Generated from a few curves so balancing stays in one place.
+local P = require("src.config").palette
 local Waves = {}
 
 Waves.count = 20
 
 Waves.bosses = {
     { name = "Octagon Warden", shape = "octagon", radius = 46, hp = 1400, speed = 62, damage = 25, flux = 40,
-      color = { 1.00, 0.32, 0.82 },
+      color = P.red,
       attacks = { { kind = "charge", cooldown = 5.0 }, { kind = "summon", cooldown = 7.0, count = 6, enemy = "grunt" } } },
     { name = "Prism Colossus", shape = "pentagon", radius = 52, hp = 4500, speed = 66, damage = 30, flux = 60,
-      color = { 1.00, 0.62, 0.20 },
+      color = P.ochre,
       attacks = { { kind = "charge", cooldown = 4.5 }, { kind = "ring", cooldown = 3.6, count = 12, speed = 210 },
                   { kind = "summon", cooldown = 8.0, count = 6, enemy = "runner" } } },
     { name = "Heptagon Matrix", shape = "heptagon", radius = 56, hp = 14000, speed = 70, damage = 35, flux = 80,
-      color = { 0.55, 0.92, 1.00 },
+      color = P.blue,
       attacks = { { kind = "ring", cooldown = 3.0, count = 16, speed = 230 }, { kind = "spiral", cooldown = 7.0, count = 30, speed = 200 },
                   { kind = "summon", cooldown = 8.0, count = 4, enemy = "tank" } } },
     { name = "Singularity", shape = "decagon", radius = 64, hp = 36000, speed = 74, damage = 40, flux = 120,
-      color = { 1.00, 0.85, 0.30 },
+      color = P.violet,
       attacks = { { kind = "charge", cooldown = 4.0 }, { kind = "ring", cooldown = 2.6, count = 20, speed = 250 },
                   { kind = "spiral", cooldown = 6.0, count = 40, speed = 220 },
                   { kind = "summon", cooldown = 7.0, count = 8, enemy = "runner" } } },
