@@ -3,7 +3,6 @@
 -- and UI.event; the game state is read, never changed.
 local config = require("src.config")
 local Shapes = require("src.shapes")
-local Font = require("src.font")
 local Typo = require("src.typo")
 local Menu = require("src.menu")
 local Tween = require("src.tween")
@@ -18,6 +17,9 @@ local Shop = require("src.shop")
 local lg = love.graphics
 local floor, max, min, sin, cos, abs, pi = math.floor, math.max, math.min, math.sin, math.cos, math.abs, math.pi
 local colors = config.colors
+local P = config.palette
+local INK, CARD, PAPER = P.ink, P.card, P.paper
+local function ink(a) lg.setColor(INK[1], INK[2], INK[3], a or 1) end
 
 local UI = {}
 
@@ -36,21 +38,30 @@ local function centered(key, str, y, w)
 end
 
 -- Chromatic split title: magenta/cyan offsets plus the main color.
-local function glowText(key, str, y, w, color, x)
+-- One line of text, shrunk to fit maxW instead of wrapping.
+local function fitText(key, str, x, y, maxW)
+    local tw = UI.textWidth(key, str)
+    local k = tw > maxW and maxW / tw or 1
+    lg.push()
+    lg.translate(x, y)
+    lg.scale(k, k)
+    UI.text(key, str, 0, 0)
+    lg.pop()
+end
+
+-- Title with a hard offset print shadow.
+local function printText(key, str, y, w, color, x)
     x = x or 0
-    lg.setBlendMode("add")
-    lg.setColor(colors.magenta[1], colors.magenta[2], colors.magenta[3], 0.22)
-    UI.text(key, str, x - 1, y, "center", w)
-    lg.setColor(colors.player[1], colors.player[2], colors.player[3], 0.22)
-    UI.text(key, str, x + 1, y, "center", w)
-    lg.setBlendMode("alpha")
+    local a = color[4] or 1
+    ink(a)
+    UI.text(key, str, x + 2.5, y + 3, "center", w)
     lg.setColor(color)
     UI.text(key, str, x, y, "center", w)
 end
 
--- Per-letter wave for big titles; shrinks to fit narrow screens.
+-- Per-letter wave for big titles with a hard ink shadow; shrinks to fit narrow screens.
 local function waveTitle(key, str, cy, w, color, t, amp)
-    str = Font.upper(str)
+    str = Typo.prep(key, str)
     local f = Typo.font(key)
     local scale = Typo.scale()
     local fit = min(1, (w - 40) / (f:getWidth(str) / scale))
@@ -62,12 +73,8 @@ local function waveTitle(key, str, cy, w, color, t, amp)
     for ch in str:gmatch("[%z\1-\127\194-\244][\128-\191]*") do
         local cw = f:getWidth(ch) * k
         local dy = sin(t * 2.2 + i * 0.45) * (amp or 4)
-        lg.setBlendMode("add")
-        lg.setColor(colors.magenta[1], colors.magenta[2], colors.magenta[3], 0.22)
-        lg.print(ch, x - 1.2 * fit, cy + dy, 0, k, k)
-        lg.setColor(colors.player[1], colors.player[2], colors.player[3], 0.22)
-        lg.print(ch, x + 1.2 * fit, cy + dy, 0, k, k)
-        lg.setBlendMode("alpha")
+        ink(color[4] or 1)
+        lg.print(ch, x + 3 * fit, cy + dy + 4 * fit, 0, k, k)
         lg.setColor(color)
         lg.print(ch, x, cy + dy, 0, k, k)
         x = x + cw
@@ -713,49 +720,39 @@ end
 
 ---------------------------------------------------------------- widgets
 
-local function chamfer(x, y, w, h, c)
-    return { x + c, y, x + w - c, y, x + w, y + c, x + w, y + h - c, x + w - c, y + h, x + c, y + h, x, y + h - c, x, y + c }
-end
-
+-- Printed card: hard ink shadow, card stock, ink frame. `sel` lifts the card (the
+-- shadow grows) and adds an accent rule at the top in the `edge` color.
 local function panel(x, y, w, h, edge, sel, alpha)
     alpha = alpha or 1
     sel = sel or 0
-    local c = 8
+    local lift = 2 * sel
+    x, y = x - lift, y - lift
+    ink(0.9 * alpha)
+    lg.rectangle("fill", x + 4 + lift * 1.5, y + 5 + lift * 1.5, w, h)
+    lg.setColor(CARD[1], CARD[2], CARD[3], alpha)
+    lg.rectangle("fill", x, y, w, h)
     if sel > 0.01 then
-        lg.setBlendMode("add")
-        lg.setColor(edge[1], edge[2], edge[3], 0.14 * sel * alpha)
-        lg.polygon("fill", chamfer(x - 5, y - 5, w + 10, h + 10, c + 3))
-        lg.setBlendMode("alpha")
+        lg.setColor(edge[1], edge[2], edge[3], alpha * min(1, sel * 1.5))
+        lg.rectangle("fill", x, y, w, 5)
     end
-    local pc = colors.panel
-    lg.setColor(pc[1], pc[2], pc[3], pc[4] * alpha)
-    lg.polygon("fill", chamfer(x, y, w, h, c))
-    local e = mix(colors.panelEdge, edge, sel)
-    lg.setColor(e[1], e[2], e[3], alpha)
-    lg.setLineWidth(1.5 + sel)
-    lg.polygon("line", chamfer(x, y, w, h, c))
+    ink(alpha)
+    lg.setLineWidth(2 + sel)
+    lg.rectangle("line", x, y, w, h)
 end
 
 local function bar(x, y, w, h, frac, color, lag)
-    lg.setColor(0, 0, 0, 0.6)
+    lg.setColor(P.deep)
     lg.rectangle("fill", x, y, w, h)
     if lag and lag > frac then
-        lg.setColor(1, 1, 1, 0.75)
+        lg.setColor(P.ochre)
         lg.rectangle("fill", x + w * frac, y, w * (lag - frac), h)
     end
     if frac > 0 then
-        local fw = w * min(1, frac)
         lg.setColor(color)
-        lg.rectangle("fill", x, y, fw, h)
-        lg.setColor(1, 1, 1, 0.22)
-        lg.rectangle("fill", x, y, fw, max(1, h * 0.3))
-        lg.setBlendMode("add")
-        lg.setColor(color[1], color[2], color[3], 0.25)
-        lg.rectangle("fill", x, y - 2, fw, h + 4)
-        lg.setBlendMode("alpha")
+        lg.rectangle("fill", x, y, w * min(1, frac), h)
     end
-    lg.setColor(1, 1, 1, 0.3)
-    lg.setLineWidth(1)
+    ink(1)
+    lg.setLineWidth(1.6)
     lg.rectangle("line", x, y, w, h)
 end
 
@@ -772,24 +769,22 @@ local function drawButtons(game)
     end
 end
 
+-- Paper veil over the scene behind overlays (pause, shop popups, end screens).
 local function dim(game, a)
     a = a or anim.dim.x
     if a <= 0.003 then return end
-    lg.setColor(0.01, 0.005, 0.03, a)
+    lg.setColor(PAPER[1], PAPER[2], PAPER[3], a * 0.82)
     lg.rectangle("fill", 0, 0, game.viewW, game.viewH)
 end
 
 local function fluxIcon(x, y, s, alpha)
     local c = colors.flux
-    lg.setBlendMode("add")
-    lg.setColor(c[1], c[2], c[3], 0.25 * (alpha or 1))
-    Shapes.draw("fill", "diamond", x, y, s * 1.7, 0)
-    lg.setBlendMode("alpha")
-    lg.setColor(c[1] * 0.3, c[2] * 0.25, c[3] * 0.1, alpha or 1)
-    Shapes.draw("fill", "diamond", x, y, s, 0)
-    lg.setColor(c[1], c[2], c[3], alpha or 1)
-    lg.setLineWidth(2)
-    Shapes.draw("line", "diamond", x, y, s, 0)
+    alpha = alpha or 1
+    lg.setColor(c[1], c[2], c[3], alpha)
+    lg.polygon("fill", x, y - s * 1.1, x + s * 0.75, y, x, y + s * 1.1, x - s * 0.75, y)
+    ink(alpha)
+    lg.setLineWidth(1.6)
+    lg.polygon("line", x, y - s * 1.1, x + s * 0.75, y, x, y + s * 1.1, x - s * 0.75, y)
 end
 
 ---------------------------------------------------------------- icons
@@ -929,10 +924,12 @@ local function drawFlux(game, y)
     local fp = anim.fluxPop.x
     local label = tostring(floor(anim.fluxShown + 0.5))
     local rx = w - 72
-    local lw = UI.textWidth("normal", label) * fp
-    lg.setColor(colors.flux)
-    UI.textCentered("normal", label, rx - lw / 2, y, fp)
-    fluxIcon(rx - lw - 16, y, 8)
+    local lw = UI.textWidth("hud", label) * fp
+    local bw = max(70, lw + 44)
+    panel(rx - bw + 8, y - 16, bw, 32, colors.flux, 0, 1)
+    ink(1)
+    UI.textCentered("hud", label, rx - 4 - lw / 2, y, fp)
+    fluxIcon(rx - lw - 20, y, 8)
     return rx
 end
 
@@ -953,23 +950,27 @@ local function drawHUD(game)
         local k = 0.65 + 0.35 * sin(anim.time * 10)
         hpColor = { colors.hp[1], colors.hp[2] * k, colors.hp[3] * k }
     end
+    local nW = #(game.weapons or {})
+    panel(hx - 8, hy - 8, max(hw, nW * 30 - 4) + 16, nW > 0 and 66 or 32, colors.hp, 0, 1)
     bar(hx, hy, hw, hh, anim.hpShown, hpColor, anim.hpLag)
-    lg.setColor(colors.text)
-    UI.text("small", string.format("%d/%d", math.ceil(p.hp), floor(p.stats.maxHp)), hx, hy + 2, "right", hw - 6)
+    ink(1)
+    UI.text("hudSmall", string.format("%d/%d", math.ceil(p.hp), floor(p.stats.maxHp)), hx, hy + (hh - UI.textHeight("hudSmall")) / 2, "right", hw - 6)
 
     -- weapon slots (mini) with cooldown fill
     local t = anim.time
     for i, inst in ipairs(game.weapons or {}) do
         local x, y = hx + (i - 1) * 30, hy + 24
         local rc = rarityDef(inst.w.tier).color
-        lg.setColor(0, 0, 0, 0.5)
+        lg.setColor(CARD)
         lg.rectangle("fill", x, y, 26, 26)
         if inst.s.cooldown and inst.timer > 0 then
             local k = min(1, inst.timer / inst.s.cooldown)
-            lg.setColor(1, 1, 1, 0.08)
+            lg.setColor(P.deep)
             lg.rectangle("fill", x, y + 26 * (1 - k), 26, 26 * k)
         end
-        lg.setColor(rc[1], rc[2], rc[3], 0.9)
+        lg.setColor(rc)
+        lg.rectangle("fill", x, y + 22, 26, 4)
+        ink(1)
         lg.setLineWidth(1.5)
         lg.rectangle("line", x, y, 26, 26)
         drawWeaponIcon(inst.w.type, x + 13, y + 13, 8, W.types[inst.w.type].color, t)
@@ -992,9 +993,15 @@ local function drawHUD(game)
     local narrow = w < 700
     local cy = narrow and 80 or 12
     local def = game.waveDef
-    lg.setColor(colors.textDim)
-    centered("small", "Wave " .. run.wave .. "/" .. Waves.count, cy, w)
     local boss = game.boss
+    if not (boss and not boss.dead) and not boss then
+        panel(w / 2 - 80, cy - 6, 160, 70, colors.player, 0, 1)
+    elseif boss and not boss.dead then
+        local bw = min(420, w - 40)
+        panel(w / 2 - bw / 2 - 10, cy - 6, bw + 20, 72, boss.def.color, 0, 1)
+    end
+    ink(0.75)
+    UI.textCentered("hudSmall", "Wave " .. run.wave .. "/" .. Waves.count, w / 2, cy + 6)
     if boss and not boss.dead then
         local bw = min(420, w - 40)
         local bx = w / 2 - bw / 2
@@ -1014,17 +1021,18 @@ local function drawHUD(game)
         UI.textCentered("large", formatTime(remaining + 0.99), w / 2, cy + 20 + UI.textHeight("large") / 2, ts)
         local pw = 150
         local px, ppy = w / 2 - pw / 2, cy + 26 + UI.textHeight("large")
-        lg.setColor(1, 1, 1, 0.15)
-        lg.rectangle("fill", px, ppy, pw, 3)
+        ppy = ppy - 4
+        lg.setColor(P.deep)
+        lg.rectangle("fill", px + 10, ppy, pw - 20, 5)
         lg.setColor(colors.player)
-        lg.rectangle("fill", px, ppy, pw * min(1, game.waveTime / def.duration), 3)
+        lg.rectangle("fill", px + 10, ppy, (pw - 20) * min(1, game.waveTime / def.duration), 5)
     end
 
     -- flux counter (right)
     local rx = drawFlux(game, 36)
     if game.state == "playing" or game.state == "waveclear" then
         lg.setColor(colors.textDim)
-        UI.text("small", run.kills .. " kills", 0, 54, "right", rx)
+        UI.text("hudSmall", run.kills .. " kills", 0, 60, "right", rx)
     end
 
     -- toasts
@@ -1041,51 +1049,53 @@ end
 local function drawPauseButton(game)
     local r = pauseButtonRect(game)
     local y = r.y + anim.hudY.x
-    panel(r.x, y, r.w, r.h, colors.player, 0, 0.9)
-    lg.setColor(colors.textDim)
+    panel(r.x, y, r.w, r.h, colors.player, 0, 1)
+    ink(1)
     lg.rectangle("fill", r.x + 13, y + 11, 5, 18)
     lg.rectangle("fill", r.x + 22, y + 11, 5, 18)
 end
 
+-- Low health: a pulsing red print frame around the screen.
 local function drawLowHpVignette(game)
     local p = game.player
     local frac = p.hp / p.stats.maxHp
     if frac >= 0.3 or p.hp <= 0 or game.state == "shop" then return end
-    local k = (1 - frac / 0.3) * (0.6 + 0.4 * sin(anim.time * 5))
-    local c = colors.hp
-    lg.setBlendMode("add")
-    for i = 0, 5 do
-        lg.setColor(c[1], c[2] * 0.3, c[3] * 0.4, k * 0.05 * (6 - i) / 6)
-        lg.setLineWidth(14)
-        lg.rectangle("line", i * 12, i * 12, game.viewW - i * 24, game.viewH - i * 24)
-    end
-    lg.setBlendMode("alpha")
+    local k = (1 - frac / 0.3) * (0.55 + 0.45 * sin(anim.time * 5))
+    lg.setColor(P.red[1], P.red[2], P.red[3], 0.75 * k)
+    local b = 10
+    lg.rectangle("fill", 0, 0, game.viewW, b)
+    lg.rectangle("fill", 0, game.viewH - b, game.viewW, b)
+    lg.rectangle("fill", 0, 0, b, game.viewH)
+    lg.rectangle("fill", game.viewW - b, 0, b, game.viewH)
 end
 
 local function drawJoystick(input)
     local t = input.touch
     if not t then return end
     local R = input.JOYSTICK_RADIUS
-    local c = colors.player
-    lg.setColor(c[1], c[2], c[3], 0.3)
+    ink(0.35)
     lg.setLineWidth(2)
-    lg.circle("line", t.ox, t.oy, R, 32)
+    lg.circle("line", t.ox, t.oy, R, 40)
     local dx, dy = t.x - t.ox, t.y - t.oy
     local d = math.sqrt(dx * dx + dy * dy)
     if d > R then dx, dy = dx / d * R, dy / d * R end
-    Shapes.neon("circle", t.ox + dx, t.oy + dy, 18, 0, c, 0.6)
+    ink(0.6)
+    lg.circle("fill", t.ox + dx + 3, t.oy + dy + 4, 18, 24)
+    lg.setColor(colors.player)
+    lg.circle("fill", t.ox + dx, t.oy + dy, 18, 24)
+    ink(1)
+    lg.circle("line", t.ox + dx, t.oy + dy, 18, 24)
 end
 
+-- Wave clear: slowly turning ink sunburst rays (print motif).
 local function drawRays(cx, cy, color, alpha, t)
-    lg.setBlendMode("add")
-    lg.setColor(color[1], color[2], color[3], 0.05 * alpha)
-    local n = 14
+    lg.setColor(color[1], color[2], color[3], 0.16 * alpha)
+    local n = 12
     for i = 0, n - 1 do
-        local a = t * 0.25 + i / n * pi * 2
-        lg.polygon("fill", cx, cy, cx + cos(a - 0.08) * 900, cy + sin(a - 0.08) * 900,
-            cx + cos(a + 0.08) * 900, cy + sin(a + 0.08) * 900)
+        local a = t * 0.15 + i / n * pi * 2
+        lg.polygon("fill", cx, cy, cx + cos(a - 0.09) * 900, cy + sin(a - 0.09) * 900,
+            cx + cos(a + 0.09) * 900, cy + sin(a + 0.09) * 900)
     end
-    lg.setBlendMode("alpha")
 end
 
 local function drawWaveBanner(game)
@@ -1099,14 +1109,20 @@ local function drawWaveBanner(game)
     lg.scale(k, k)
     lg.translate(-w / 2, 0)
     local c = b.color
-    lg.setColor(0.02, 0.01, 0.05, 0.55 * a)
-    lg.rectangle("fill", 0, -46, w, 96)
-    lg.setColor(c[1], c[2], c[3], 0.8 * a)
-    lg.rectangle("fill", 0, -46, w, 2)
-    lg.rectangle("fill", 0, 48, w, 2)
-    glowText("large", b.title, -34, w, { c[1], c[2], c[3], a })
+    -- printed strip: ink shadow, card band, colored rule
+    ink(0.9 * a)
+    lg.rectangle("fill", 6, -40, w, 92)
+    lg.setColor(CARD[1], CARD[2], CARD[3], a)
+    lg.rectangle("fill", 0, -46, w, 92)
+    lg.setColor(c[1], c[2], c[3], a)
+    lg.rectangle("fill", 0, -46, w, 8)
+    ink(a)
+    lg.setLineWidth(2)
+    lg.line(0, -46, w, -46)
+    lg.line(0, 46, w, 46)
+    printText("large", b.title, -26, w, { c[1], c[2], c[3], a })
     lg.setColor(colors.text[1], colors.text[2], colors.text[3], a)
-    centered("normal", b.sub, 12, w)
+    centered("normal", b.sub, 16, w)
     lg.pop()
 end
 
@@ -1118,26 +1134,24 @@ local function drawWaveClear(game)
     lg.translate(w / 2, h * 0.36)
     lg.scale(k, k)
     lg.translate(-w / 2, 0)
-    glowText("large", game.waveDef.boss and "Boss defeated!" or "Wave cleared!", -UI.textHeight("large") / 2, w,
+    ink(0.9)
+    lg.rectangle("fill", 6, -36, w, 92)
+    lg.setColor(CARD)
+    lg.rectangle("fill", 0, -42, w, 92)
+    lg.setColor(colors.accent)
+    lg.rectangle("fill", 0, -42, w, 8)
+    ink(1)
+    lg.setLineWidth(2)
+    lg.line(0, -42, w, -42)
+    lg.line(0, 50, w, 50)
+    printText("large", game.waveDef.boss and "Boss defeated!" or "Wave cleared!", -UI.textHeight("large") / 2 - 6, w,
         colors.accent)
-    lg.pop()
     lg.setColor(colors.textDim)
-    centered("small", "Collecting flux …", h * 0.36 + 40, w)
+    centered("small", "Collecting flux …", 24, w)
+    lg.pop()
 end
 
 ---------------------------------------------------------------- shop
-
-local function perimeterPoint(w, h, p)
-    local per = 2 * (w + h)
-    local d = (p % 1) * per
-    if d < w then return -w / 2 + d, -h / 2 end
-    d = d - w
-    if d < h then return w / 2, -h / 2 + d end
-    d = d - h
-    if d < w then return w / 2 - d, h / 2 end
-    d = d - w
-    return -w / 2, h / 2 - d
-end
 
 local function drawLockIcon(x, y, locked, c, s)
     s = s or 1
@@ -1173,56 +1187,54 @@ local function drawOffer(game, L, i, o, a)
 
     local x, y = -w / 2, -h / 2
     local tier = info.rarity - 1
+    -- hard ink shadow; it grows as the card lifts on hover (physical card on paper)
+    local lift = 3 + hover * 6
+    ink(0.9 * alpha)
+    lg.rectangle("fill", x + lift, y + lift + 2, w, h)
     if flip < 0 then
-        -- card back while flipping in
-        lg.setColor(0.08, 0.06, 0.18, 0.97)
-        lg.polygon("fill", chamfer(x, y, w, h, 10))
+        -- card back while flipping in: printed geometric pattern
         lg.setColor(rc)
+        lg.rectangle("fill", x, y, w, h)
+        lg.setColor(CARD)
+        lg.circle("fill", 0, 0, min(w, h) * 0.26, 40)
+        ink(1)
+        Shapes.draw("fill", "triangle", 0, 0, min(w, h) * 0.16, -pi / 2)
         lg.setLineWidth(2)
-        lg.polygon("line", chamfer(x, y, w, h, 10))
-        Shapes.draw("line", "hexagon", 0, 0, min(w, h) * 0.25, t)
+        lg.rectangle("line", x, y, w, h)
+        lg.rectangle("line", x + 8, y + 8, w - 16, h - 16)
         lg.pop()
         return
     end
 
-    -- outer glow, stronger for higher rarity, when selected and when locked
-    lg.setBlendMode("add")
-    local pulse = info.rarity == 4 and (0.5 + 0.5 * sin(t * 4)) or 0
-    local gc = o.locked and colors.player or rc
-    lg.setColor(gc[1], gc[2], gc[3], (0.05 + tier * 0.03 + hover * 0.12 + pulse * 0.08 + (o.locked and 0.08 or 0)) * alpha)
-    lg.polygon("fill", chamfer(x - 8, y - 8, w + 16, h + 16, 14))
-    lg.setBlendMode("alpha")
+    -- card stock
+    lg.setColor(CARD[1], CARD[2], CARD[3], 1)
+    lg.rectangle("fill", x, y, w, h)
 
-    local pc = colors.panel
-    lg.setColor(pc[1], pc[2], pc[3], 0.97)
-    lg.polygon("fill", chamfer(x, y, w, h, 10))
-
-    -- rarity band: number, rarity, type
-    local bandH = compact and 24 or 28
-    lg.setColor(rc[1], rc[2], rc[3], 0.9 * alpha)
-    lg.polygon("fill", x + 10, y, x + w - 10, y, x + w, y + 10, x + w, y + bandH, x, y + bandH, x, y + 10)
-    lg.setColor(0.04, 0.03, 0.1, alpha)
-    local by = y + (bandH - UI.textHeight("small")) / 2
-    UI.text("small", i .. " · " .. rd.label, x + 10, by)
+    -- rarity band: number, rarity, lock
+    local bandH = compact and 24 or 30
+    lg.setColor(rc[1], rc[2], rc[3], alpha)
+    lg.rectangle("fill", x, y, w, bandH)
+    -- legendary cards get a printed ochre corner triangle that slowly breathes
+    if info.rarity == 4 then
+        local k = 14 + 3 * sin(t * 3)
+        ink(alpha)
+        lg.polygon("fill", x + w, y + bandH, x + w, y + bandH + k, x + w - k, y + bandH)
+    end
+    local onBand = (info.rarity == 1) and INK or CARD
+    lg.setColor(onBand[1], onBand[2], onBand[3], alpha)
+    local by = y + (bandH - UI.textHeight("hudSmall")) / 2
+    UI.text("hudSmall", i .. " · " .. rd.label, x + 10, by)
     local lk = a.lock.x
-    drawLockIcon(x + w - 19, y + bandH / 2 - 2, o.locked, { 0.04, 0.03, 0.1, alpha }, lk)
+    drawLockIcon(x + w - 19, y + bandH / 2 - 2, o.locked, { onBand[1], onBand[2], onBand[3], alpha }, lk)
 
-    lg.setColor(o.locked and colors.player or rc)
-    lg.setLineWidth(2 + hover + (o.locked and 1 or 0))
-    lg.polygon("line", chamfer(x, y, w, h, 10))
-
-    -- travelling light along the border (rare and above)
-    if tier >= 1 and not o.sold then
-        lg.setBlendMode("add")
-        for k = 0, tier - 1 do
-            local p = t * 0.25 + k / tier + i * 0.13
-            for tail = 0, 5 do
-                local px, py = perimeterPoint(w, h, p - tail * 0.006)
-                lg.setColor(1, 1, 1, (1 - tail / 6) * 0.6)
-                lg.circle("fill", px, py, 3 - tail * 0.35, 8)
-            end
-        end
-        lg.setBlendMode("alpha")
+    ink(1)
+    lg.setLineWidth(o.locked and 3.5 or (2 + hover))
+    lg.rectangle("line", x, y, w, h)
+    lg.line(x, y + bandH, x + w, y + bandH)
+    if o.locked then
+        lg.setColor(colors.player)
+        lg.setLineWidth(2)
+        lg.rectangle("line", x + 5, y + bandH + 5, w - 10, h - bandH - 10)
     end
 
     local textC = { colors.text[1], colors.text[2], colors.text[3], alpha }
@@ -1236,23 +1248,25 @@ local function drawOffer(game, L, i, o, a)
     if compact then
         drawIcon(info.icon, x + 24, y + bandH + 26, 13, { iconC[1], iconC[2], iconC[3], alpha }, t)
         lg.setColor(textC)
-        UI.text("small", info.name, x + 46, y + bandH + 8, "left", w - 52)
+        fitText("small", info.name, x + 46, y + bandH + 8, w - 52)
         lg.setColor(el and el.color or dimC)
-        UI.text("small", kindLine, x + 46, y + bandH + 24, "left", w - 52)
+        fitText("small", kindLine, x + 46, y + bandH + 24, w - 52)
         lg.setColor(dimC)
         local lines = wrap("small", info.desc, w - 16)
-        for k = 1, min(2, #lines) do UI.text("small", lines[k], x + 8, y + bandH + 44 + (k - 1) * 14) end
+        for k = 1, min(preview[1] and 1 or 2, #lines) do UI.text("small", lines[k], x + 8, y + bandH + 44 + (k - 1) * 14) end
         if preview[1] then
             lg.setColor(colors.accent[1], colors.accent[2], colors.accent[3], alpha)
-            UI.text("small", preview[1], x + 8, y + h - 38, "left", w - 16)
+            fitText("small", preview[1], x + 8, y + h - 40, w - 16)
         end
     else
         local iy = y + bandH + 36
-        lg.setBlendMode("add")
-        lg.setColor(iconC[1], iconC[2], iconC[3], 0.1 * alpha)
-        lg.circle("fill", 0, iy, 30, 24)
-        lg.setBlendMode("alpha")
-        drawIcon(info.icon, 0, iy, 18, { iconC[1], iconC[2], iconC[3], alpha }, t)
+        -- icon on a printed disc
+        lg.setColor(P.deep[1], P.deep[2], P.deep[3], alpha)
+        lg.circle("fill", 0, iy, 28, 32)
+        ink(alpha)
+        lg.setLineWidth(1.5)
+        lg.circle("line", 0, iy, 28, 32)
+        drawIcon(info.icon, 0, iy, 17, { iconC[1], iconC[2], iconC[3], alpha }, t)
         if info.plus then
             lg.setColor(colors.accent)
             UI.text("normal", "+", 18, iy - 26)
@@ -1274,8 +1288,9 @@ local function drawOffer(game, L, i, o, a)
             ly = ly + 15
         end
         lg.setColor(colors.accent[1], colors.accent[2], colors.accent[3], alpha)
+        local limit = y + h - ((status ~= "ok" and not o.sold) and 70 or 50)
         for k = 1, min(2, #preview) do
-            if ly < y + h - 50 then
+            if ly < limit then
                 UI.text("small", preview[k], x + 8, ly + 2, "center", w - 16)
                 ly = ly + 15
             end
@@ -1317,10 +1332,12 @@ local function drawOffer(game, L, i, o, a)
         local k = Tween.outBack(a.soldK)
         lg.scale(k, k)
         lg.rotate(-0.25)
-        local sc2 = colors.xp
-        lg.setColor(sc2[1], sc2[2], sc2[3], 0.9 * a.soldK)
-        lg.setLineWidth(3)
-        lg.rectangle("line", -w * 0.38, -18, w * 0.76, 36)
+        local sc2 = colors.hp
+        lg.setColor(sc2[1], sc2[2], sc2[3], 0.92 * a.soldK)
+        lg.setLineWidth(4)
+        lg.rectangle("line", -w * 0.38, -20, w * 0.76, 40)
+        lg.setLineWidth(1.5)
+        lg.rectangle("line", -w * 0.38 + 4, -16, w * 0.76 - 8, 32)
         UI.textCentered("large", "Sold", 0, 0)
         lg.pop()
     end
@@ -1337,11 +1354,20 @@ local function drawSlot(game, r, row, i, item, empty)
     lg.scale(pop * (1 + sel * 0.06), pop * (1 + sel * 0.06))
     local x, y = -r.w / 2, -r.h / 2
     if empty then
-        lg.setColor(1, 1, 1, 0.05)
-        lg.polygon("fill", chamfer(x, y, r.w, r.h, 6))
-        lg.setColor(colors.panelEdge[1], colors.panelEdge[2], colors.panelEdge[3], 0.5)
-        lg.setLineWidth(1)
-        lg.polygon("line", chamfer(x, y, r.w, r.h, 6))
+        lg.setColor(P.deep)
+        lg.rectangle("fill", x, y, r.w, r.h)
+        ink(0.45)
+        lg.setLineWidth(1.2)
+        for k = 0, 3 do -- dashed frame: an empty socket
+            local ex, ey = (k % 2 == 0) and x or x + r.w, (k < 2) and y or y + r.h
+            lg.line(ex, ey, ex + ((k % 2 == 0) and 8 or -8), ey)
+            lg.line(ex, ey, ex, ey + ((k < 2) and 8 or -8))
+        end
+        if sel > 0.01 then
+            ink(sel)
+            lg.setLineWidth(2)
+            lg.rectangle("line", x, y, r.w, r.h)
+        end
         lg.pop()
         return
     end
@@ -1356,29 +1382,30 @@ local function drawSlot(game, r, row, i, item, empty)
         rc = config.rarity[m.rarity].color
         icon, ic = m.icon, rc
     end
-    if sel > 0.01 then
-        lg.setBlendMode("add")
-        lg.setColor(rc[1], rc[2], rc[3], 0.2 * sel)
-        lg.polygon("fill", chamfer(x - 5, y - 5, r.w + 10, r.h + 10, 9))
-        lg.setBlendMode("alpha")
-    end
-    local pc = colors.panel
-    lg.setColor(pc[1], pc[2], pc[3], 0.95)
-    lg.polygon("fill", chamfer(x, y, r.w, r.h, 6))
+    local lift = 2 + sel * 3
+    ink(0.9)
+    lg.rectangle("fill", x + lift, y + lift, r.w, r.h)
+    lg.setColor(CARD)
+    lg.rectangle("fill", x, y, r.w, r.h)
     lg.setColor(rc)
-    lg.setLineWidth(1.5 + sel * 1.5)
-    lg.polygon("line", chamfer(x, y, r.w, r.h, 6))
+    lg.rectangle("fill", x, y + r.h - 6, r.w, 6)
+    ink(1)
+    lg.setLineWidth(1.8 + sel * 1.2)
+    lg.rectangle("line", x, y, r.w, r.h)
     drawIcon(icon, 0, -2, r.w * 0.24, ic, t)
     -- tier pips
     if item.kind == "weapon" then
         for k = 1, tier do
-            lg.setColor(rc)
-            lg.rectangle("fill", x + 5 + (k - 1) * 7, y + r.h - 8, 5, 4)
+            ink(1)
+            lg.rectangle("fill", x + 5 + (k - 1) * 7, y + 5, 4, 4)
         end
         if row == "weapons" and Inventory.combinePartner(game.run.inv, i) then
             local bob = sin(t * 5) * 2
             lg.setColor(colors.accent)
             Shapes.draw("fill", "triangle", x + r.w - 8, y + 9 + bob, 5, -pi / 2)
+            ink(1)
+            lg.setLineWidth(1)
+            Shapes.draw("line", "triangle", x + r.w - 8, y + 9 + bob, 5, -pi / 2)
         end
     end
     if row == "stash" then
@@ -1403,9 +1430,17 @@ local function drawShopButtons(game, L)
         lg.scale(pop, pop)
         local x, y = -r.w / 2, -r.h / 2
         local edge = id == "start" and colors.accent or colors.player
-        panel(x, y, r.w, r.h, edge, max(sel, id == "start" and (0.3 + 0.2 * sin(anim.time * 3)) or 0))
+        panel(x, y, r.w, r.h, edge, sel)
+        if id == "start" then
+            local lift = 2 * sel
+            lg.setColor(colors.accent)
+            lg.rectangle("fill", x - lift, y - lift, r.w, r.h)
+            ink(1)
+            lg.setLineWidth(2 + sel)
+            lg.rectangle("line", x - lift, y - lift, r.w, r.h)
+        end
         local ty = y + (r.h - UI.textHeight("normal")) / 2
-        local tc = mix(colors.textDim, colors.text, max(sel, id == "start" and 0.8 or 0))
+        local tc = mix(colors.textDim, colors.text, max(sel, id == "start" and 1 or 0.6))
         lg.setColor(tc)
         if id == "reroll" then
             local cost = Shop.rerollCost(run)
@@ -1428,7 +1463,7 @@ local function drawShopButtons(game, L)
             UI.text(L.narrow and "small" or "normal", BUTTON_LABELS.stats, x, L.narrow and (y + r.h / 2 - 6) or ty, "center", r.w)
         else
             local label = L.narrow and ("Wave " .. run.wave) or ("Start wave " .. run.wave)
-            lg.setColor(colors.accent)
+            ink(1)
             UI.text(L.narrow and "small" or "normal", label, x, L.narrow and (y + r.h / 2 - 6) or ty, "center", r.w)
         end
         lg.pop()
@@ -1596,7 +1631,7 @@ local function drawShop(game)
 
     -- header
     local head = L.narrow and "Shop" or ("Shop · before wave " .. run.wave)
-    glowText(L.narrow and "normal" or "large", head, L.narrow and 14 or 14, w, colors.player)
+    printText(L.narrow and "heading" or "large", head, 14, w, colors.player)
     local lr = game.lastReward
     if lr then
         local parts = { "+" .. lr.reward .. " bonus" }
@@ -1604,7 +1639,7 @@ local function drawShop(game)
         if lr.interest > 0 then parts[#parts + 1] = "+" .. lr.interest .. " interest" end
         if not L.narrow then parts[#parts + 1] = lr.flux .. " collected" end
         lg.setColor(colors.textDim)
-        centered("small", table.concat(parts, " · "), L.narrow and 40 or 56, w)
+        centered("small", table.concat(parts, " · "), L.narrow and 44 or 56, w)
     end
     local nextDef = Waves.get(run.wave)
     if not L.narrow then
@@ -1674,16 +1709,9 @@ local CONTROLS = {
     { "Fullscreen", "F11 / Alt+Enter", "-", "-" },
 }
 
-local function rrect(mode, x, y, w, h, r) lg.rectangle(mode, x, y, w, h, r, r, 8) end
 
 local function settingsCardBg(card, a)
-    lg.setColor(0, 0, 0, 0.3 * a)
-    rrect("fill", card.x + 2, card.y + 10, card.w, card.h, 18)
-    lg.setColor(0.055, 0.045, 0.12, 0.92 * a)
-    rrect("fill", card.x, card.y, card.w, card.h, 16)
-    lg.setColor(1, 1, 1, 0.07 * a)
-    lg.setLineWidth(1)
-    rrect("line", card.x + 0.5, card.y + 0.5, card.w - 1, card.h - 1, 16)
+    panel(card.x, card.y, card.w, card.h, colors.player, 0, a)
 end
 
 local function drawControls(game, card, a)
@@ -1698,14 +1726,14 @@ local function drawControls(game, card, a)
     local cx = x
     lg.setColor(pal.dim[1], pal.dim[2], pal.dim[3], 0.8 * a)
     for k, c in ipairs(cols) do
-        UI.text("small", heads[c]:upper(), cx, y)
+        UI.text("hudSmall", heads[c], cx, y)
         cx = cx + w * widths[k]
     end
     y = y + 30
     for i, row in ipairs(CONTROLS) do
         if i % 2 == 1 then
-            lg.setColor(1, 1, 1, 0.035 * a)
-            rrect("fill", x - 8, y - 9, w + 16, 30, 6)
+            lg.setColor(P.deep[1], P.deep[2], P.deep[3], 0.6 * a)
+            lg.rectangle("fill", x - 8, y - 9, w + 16, 30)
         end
         cx = x
         for k, c in ipairs(cols) do
@@ -1746,7 +1774,7 @@ local function drawSettings(game)
         local ry = r.y + off
         if r.group ~= lastGroup and GROUP_TITLES[r.group] then
             lg.setColor(pal.dim[1], pal.dim[2], pal.dim[3], 0.75 * ra)
-            UI.text("small", GROUP_TITLES[r.group]:upper(), r.x + 10, ry - 22)
+            UI.text("hudSmall", GROUP_TITLES[r.group], r.x + 10, ry - 20)
         end
         lastGroup = r.group
         if item.kind == "button" then
@@ -1754,10 +1782,10 @@ local function drawSettings(game)
         else
             -- row highlight
             if s > 0.01 then
-                lg.setColor(pal.violet[1], pal.violet[2], pal.violet[3], 0.2 * s * ra)
-                rrect("fill", r.x, ry, r.w, r.h, 9)
-                lg.setColor(pal.cyan[1], pal.cyan[2], pal.cyan[3], s * ra)
-                rrect("fill", r.x, ry + 8, 3, r.h - 16, 1.5)
+                lg.setColor(P.deep[1], P.deep[2], P.deep[3], s * ra)
+                lg.rectangle("fill", r.x, ry, r.w, r.h)
+                lg.setColor(colors.player[1], colors.player[2], colors.player[3], s * ra)
+                lg.rectangle("fill", r.x, ry, 6, r.h)
             end
             local c = mix(pal.dim, colors.text, s)
             lg.setColor(c[1], c[2], c[3], ra)
@@ -1765,27 +1793,26 @@ local function drawSettings(game)
             if item.kind == "slider" then
                 local sl, v = r.slider, values[item.id]
                 local muted = item.group ~= "video" and values.mute
-                local fc = muted and pal.dim or pal.cyan
+                local fc = muted and P.soft or colors.player
                 local cy = ry + r.h / 2
-                lg.setColor(1, 1, 1, 0.1 * ra)
-                rrect("fill", sl.x, cy - 3, sl.w, 6, 3)
+                lg.setColor(P.deep[1], P.deep[2], P.deep[3], ra)
+                lg.rectangle("fill", sl.x, cy - 4, sl.w, 8)
                 if v > 0 then
-                    lg.setColor(fc[1], fc[2], fc[3], (0.65 + 0.35 * s) * ra)
-                    rrect("fill", sl.x, cy - 3, sl.w * v, 6, 3)
+                    lg.setColor(fc[1], fc[2], fc[3], ra)
+                    lg.rectangle("fill", sl.x, cy - 4, sl.w * v, 8)
                 end
+                ink(ra)
+                lg.setLineWidth(1.5)
+                lg.rectangle("line", sl.x, cy - 4, sl.w, 8)
                 local kx = sl.x + sl.w * v
                 local kr = 7 + 2 * s
-                if s > 0.01 then
-                    lg.setBlendMode("add")
-                    lg.setColor(fc[1], fc[2], fc[3], 0.25 * s * ra)
-                    lg.circle("fill", kx, cy, kr + 6)
-                    lg.setBlendMode("alpha")
-                end
-                lg.setColor(0.95, 0.97, 1, ra)
-                lg.circle("fill", kx, cy, kr)
-                lg.setColor(fc[1], fc[2], fc[3], ra)
+                ink(ra)
+                lg.rectangle("fill", kx - kr + 2, cy - kr + 3, kr * 2, kr * 2)
+                lg.setColor(s > 0.5 and colors.accent or CARD)
+                lg.rectangle("fill", kx - kr, cy - kr, kr * 2, kr * 2)
+                ink(ra)
                 lg.setLineWidth(2)
-                lg.circle("line", kx, cy, kr)
+                lg.rectangle("line", kx - kr, cy - kr, kr * 2, kr * 2)
                 lg.setColor(c[1], c[2], c[3], ra)
                 UI.text("small", string.format("%d%%", floor(v * 100 + 0.5)), sl.x + sl.w + 8,
                     cy - UI.textHeight("small") / 2, "right", r.x + r.w - (sl.x + sl.w + 8) - 12)
@@ -1793,11 +1820,17 @@ local function drawSettings(game)
                 local on = values[item.id]
                 local tw, th = 46, 24
                 local tx, ty = r.x + r.w - tw - 14, ry + r.h / 2 - th / 2
-                local tc = on and colors.hp or { 0.2, 0.19, 0.32 }
+                local tc = on and colors.hp or P.deep
                 lg.setColor(tc[1], tc[2], tc[3], ra)
-                rrect("fill", tx, ty, tw, th, th / 2)
-                lg.setColor(1, 1, 1, ra)
-                lg.circle("fill", on and (tx + tw - th / 2) or (tx + th / 2), ty + th / 2, th / 2 - 3)
+                lg.rectangle("fill", tx, ty, tw, th)
+                ink(ra)
+                lg.setLineWidth(2)
+                lg.rectangle("line", tx, ty, tw, th)
+                local kx = on and (tx + tw - th + 3) or (tx + 3)
+                lg.setColor(CARD[1], CARD[2], CARD[3], ra)
+                lg.rectangle("fill", kx, ty + 3, th - 6, th - 6)
+                ink(ra)
+                lg.rectangle("line", kx, ty + 3, th - 6, th - 6)
                 lg.setColor(c[1], c[2], c[3], 0.8 * ra)
                 UI.text("small", on and "On" or "Off", tx - 60, ry + (r.h - UI.textHeight("small")) / 2, "right", 50)
             end
@@ -1808,7 +1841,7 @@ end
 
 local function dropTitle(game, title, color, y)
     local w = game.viewW
-    local str = Font.upper(title)
+    local str = Typo.prep("title", title)
     local f = Typo.font("title")
     local scale = Typo.scale()
     local fit = min(1, (w - 40) / (f:getWidth(str) / scale))
@@ -1820,12 +1853,8 @@ local function dropTitle(game, title, color, y)
         local e = Tween.outBack(max(0, min(1, (anim.stateTime - i * 0.05) / 0.45)))
         local dy = (1 - e) * -90
         local a = min(1, e * 1.5)
-        lg.setBlendMode("add")
-        lg.setColor(colors.magenta[1], colors.magenta[2], colors.magenta[3], 0.22 * a)
-        lg.print(ch, x - 1.2 * fit, y + dy, 0, k, k)
-        lg.setColor(colors.player[1], colors.player[2], colors.player[3], 0.22 * a)
-        lg.print(ch, x + 1.2 * fit, y + dy, 0, k, k)
-        lg.setBlendMode("alpha")
+        ink(a)
+        lg.print(ch, x + 4 * fit, y + dy + 5 * fit, 0, k, k)
         lg.setColor(color[1], color[2], color[3], a)
         lg.print(ch, x, y + dy, 0, k, k)
         x = x + f:getWidth(ch) * k

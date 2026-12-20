@@ -29,8 +29,6 @@ local MENUS = {
                  { id = "music", label = "Music", kind = "slider" },
                  { id = "sfx", label = "Sound Effects", kind = "slider" },
                  { id = "mute", label = "Mute", kind = "toggle" },
-                 { id = "crt", label = "Screen Effects", kind = "slider", group = "video" },
-                 { id = "bloom", label = "Bloom", kind = "slider", group = "video" },
                  { id = "shake", label = "Screen Shake", kind = "slider", group = "video" },
                  { id = "particles", label = "Particles", kind = "slider", group = "video" },
                  { id = "controls", label = "Controls", kind = "button" },

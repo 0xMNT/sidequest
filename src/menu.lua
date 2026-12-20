@@ -1,8 +1,8 @@
--- Main menu presentation: flowing backdrop, floating shapes, dust, the energy core
--- motif, the logo, page transitions and the shared button widget (also used by the
--- pause, settings and end screens). Reads game state only; never changes it.
+-- Main menu presentation in the print style: drifting paper, floating cut-out
+-- shapes, the geometric composition motif, the logo, page transitions and the
+-- shared button widget (also used by the pause, settings and end screens).
+-- Reads game state only; never changes it.
 local config = require("src.config")
-local Font = require("src.font")
 local Typo = require("src.typo")
 local Tween = require("src.tween")
 local Post = require("src.post")
@@ -14,15 +14,11 @@ local Menu = {}
 
 ---------------------------------------------------------------- palette
 
+local C = config.palette
 local P = {
-    cyan    = { 0.32, 0.92, 1.00 },
-    teal    = { 0.18, 0.78, 0.82 },
-    violet  = { 0.55, 0.42, 1.00 },
-    magenta = { 1.00, 0.38, 0.84 },
-    gold    = { 1.00, 0.80, 0.36 },
-    ink     = { 0.04, 0.035, 0.11 },
-    text    = { 0.93, 0.94, 1.00 },
-    dim     = { 0.62, 0.62, 0.84 },
+    ink = C.ink, paper = C.paper, card = C.card, deep = C.deep,
+    blue = C.blue, red = C.red, ochre = C.ochre, violet = C.violet, green = C.green,
+    text = C.ink, dim = C.soft, shadow = C.shadow,
 }
 Menu.palette = P
 
@@ -32,42 +28,7 @@ end
 
 local function clamp01(x) return x < 0 and 0 or (x > 1 and 1 or x) end
 local function smooth(x) x = clamp01(x); return x * x * (3 - 2 * x) end
-
----------------------------------------------------------------- resources
-
-local glowImg -- radial falloff, drawn additively for soft light
-local sheen   -- unit quad, white at the top fading to transparent
-
-local function buildGlow()
-    local n = 64
-    local data = love.image.newImageData(n, n)
-    for y = 0, n - 1 do
-        for x = 0, n - 1 do
-            local dx, dy = (x + 0.5) / n * 2 - 1, (y + 0.5) / n * 2 - 1
-            local d = math.sqrt(dx * dx + dy * dy)
-            local a = clamp01(1 - d)
-            data:setPixel(x, y, 1, 1, 1, a * a * a)
-        end
-    end
-    glowImg = lg.newImage(data)
-    glowImg:setFilter("linear", "linear")
-    -- fades out to the bottom and towards both sides (no hard edges at the corners)
-    local v = {}
-    local top = { { 0, 0 }, { 0.1, 1 }, { 0.9, 1 }, { 1, 0 } }
-    for i = 1, 3 do
-        local a, b = top[i], top[i + 1]
-        for _, q in ipairs({ { a[1], 0, a[2] }, { b[1], 0, b[2] }, { b[1], 1, 0 }, { a[1], 0, a[2] }, { b[1], 1, 0 }, { a[1], 1, 0 } }) do
-            v[#v + 1] = { q[1], q[2], 0, 0, 1, 1, 1, q[3] }
-        end
-    end
-    sheen = lg.newMesh(v, "triangles", "static")
-end
-
-local function glow(x, y, r, c, a, sx)
-    local iw = glowImg:getWidth()
-    lg.setColor(c[1], c[2], c[3], a)
-    lg.draw(glowImg, x, y, 0, 2 * r * (sx or 1) / iw, 2 * r / iw, iw / 2, iw / 2)
-end
+local function ink(a) lg.setColor(P.ink[1], P.ink[2], P.ink[3], a or 1) end
 
 ---------------------------------------------------------------- scene state
 
@@ -95,13 +56,13 @@ local SHAPE_KINDS = { 3, 4, 6, 4, 3 }
 
 local function spawnShape(w, h, anywhere)
     local depth = ({ 0.35, 0.6, 1.0 })[love.math.random(1, 3)]
-    local c = ({ P.violet, P.cyan, P.magenta, P.violet })[love.math.random(1, 4)]
+    local c = ({ P.blue, P.red, P.ochre, P.violet, P.green })[love.math.random(1, 5)]
     return {
         x = rand(-40, w + 40), y = anywhere and rand(-40, h + 40) or h + 70,
         vx = rand(-4, 4), vy = -rand(3, 9) * (0.5 + depth),
         r = rand(8, 34) * (0.55 + depth * 0.7), rot = rand(0, 2 * pi), spin = rand(-0.25, 0.25),
         sides = SHAPE_KINDS[love.math.random(1, #SHAPE_KINDS)], depth = depth, color = c,
-        alpha = rand(0.07, 0.16) * (0.5 + depth * 0.6), filled = love.math.random() < 0.25,
+        alpha = rand(0.35, 0.6) * (0.4 + depth * 0.6), filled = love.math.random() < 0.6,
     }
 end
 
@@ -113,9 +74,7 @@ local function spawnDust(w, h, anywhere)
     }
 end
 
-function Menu.load()
-    buildGlow()
-end
+function Menu.load() end
 
 ---------------------------------------------------------------- layout
 
@@ -154,79 +113,65 @@ end
 
 ---------------------------------------------------------------- button widget
 
+-- Face colors per style: idle and focused fill, text on each.
 local FACE = {
-    primary   = { idle = { 0.09, 0.38, 0.46 }, focus = { 0.36, 0.93, 0.97 }, alpha = 1,
-                  textIdle = { 0.80, 0.97, 1.00 }, textFocus = { 0.03, 0.06, 0.15 } },
-    secondary = { idle = { 0.10, 0.09, 0.20 }, focus = { 0.46, 0.36, 0.95 }, alpha = 0.86,
-                  textIdle = { 0.64, 0.64, 0.86 }, textFocus = { 1.00, 1.00, 1.00 } },
-    danger    = { idle = { 0.10, 0.09, 0.20 }, focus = { 0.95, 0.30, 0.45 }, alpha = 0.86,
-                  textIdle = { 0.64, 0.64, 0.86 }, textFocus = { 1.00, 1.00, 1.00 } },
+    primary   = { idle = P.ochre, focus = P.ochre, text = P.ink, textFocus = P.ink },
+    secondary = { idle = P.card, focus = P.card, text = P.ink, textFocus = P.ink },
+    danger    = { idle = P.card, focus = P.red, text = P.ink, textFocus = P.card },
 }
 
-local function rrect(mode, x, y, w, h, r)
-    lg.rectangle(mode, x, y, w, h, r, r, 8)
-end
-
--- Draws a raised button. o: sel (0..1 focus), press (0..1), alpha, primary, style,
--- detail (small right-aligned text), font, marker (focus chevron, default on).
+-- Draws a printed button: card face, ink frame, hard offset shadow. Focus lifts the
+-- button (the shadow grows) and shows an accent tab; a press pushes it flat onto
+-- the paper. o: sel (0..1 focus), press (0..1), alpha, primary, style, detail
+-- (small right-aligned text), font, marker (focus arrow, default on).
 function Menu.button(x, y, w, h, label, o)
     o = o or {}
     local s, a = clamp01(o.sel or 0), o.alpha or 1
     if a <= 0.004 then return end
-    local press = o.press or 0
+    local press = clamp01(o.press or 0)
     local pal = FACE[o.style or (o.primary and "primary" or "secondary")]
-    local k = 1 + 0.04 * s - 0.035 * press
+    local k = 1 + 0.03 * s - 0.03 * press
     local cx, cy = x + w / 2, y + h / 2
     w, h = w * k, h * k
     x, y = cx - w / 2, cy - h / 2
-    local rad = min(12, h * 0.26)
-    local depth = 5
-    local push = press * 3
+    -- lift: the face moves up-left, the shadow stays on the paper
+    local lift = 2 + 3 * s - 4 * press
+    local fx, fy = x - lift * 0.5, y - lift * 0.5
 
-    -- soft drop shadow
-    lg.setColor(0, 0, 0, 0.25 * a)
-    rrect("fill", x + 1, y + depth + 4, w, h, rad + 2)
-    -- focus glow (only the selected button lights up)
+    ink(0.92 * a)
+    lg.rectangle("fill", x + 3 + lift * 0.5, y + 4 + lift * 0.5, w, h)
     local face = mix(pal.idle, pal.focus, s)
+    lg.setColor(face[1], face[2], face[3], a)
+    lg.rectangle("fill", fx, fy, w, h)
+    -- focus tab: a solid colored block at the left edge
     if s > 0.01 then
-        lg.setBlendMode("add")
-        glow(cx, cy + 2, max(w, h) * 0.62, face, 0.22 * s * a, 1)
-        lg.setColor(face[1], face[2], face[3], 0.12 * s * a)
-        rrect("fill", x - 5 * s, y - 5 * s, w + 10 * s, h + 10 * s, rad + 5 * s)
-        lg.setBlendMode("alpha")
+        local tab = o.primary and P.ink or (o.style == "danger" and P.ink or P.blue)
+        lg.setColor(tab[1], tab[2], tab[3], a)
+        lg.rectangle("fill", fx, fy, 10 * s, h)
     end
-    -- lip (depth) and face
-    local fa = pal.alpha + (1 - pal.alpha) * s
-    lg.setColor(face[1] * 0.45, face[2] * 0.45, face[3] * 0.5, fa * a)
-    rrect("fill", x, y + depth, w, h, rad)
-    lg.setColor(face[1], face[2], face[3], fa * a)
-    rrect("fill", x, y + push, w, h, rad)
-    -- top sheen: soft vertical gradient
-    lg.setColor(1, 1, 1, (0.07 + 0.16 * s) * a)
-    lg.draw(sheen, x + 3, y + push + 1.5, 0, w - 6, h * 0.55)
-    lg.setColor(1, 1, 1, (0.08 + 0.22 * s) * a)
-    lg.setLineWidth(1)
-    rrect("line", x + 0.5, y + push + 0.5, w - 1, h - 1, rad)
+    ink(a)
+    lg.setLineWidth(2 + s)
+    lg.rectangle("line", fx, fy, w, h)
 
     local font = o.font or (o.primary and "heading" or "button")
-    local tc = mix(pal.textIdle, pal.textFocus, s)
-    local ty = y + push + (h - Typo.height(font)) / 2
+    local tc = mix(pal.text, pal.textFocus, s)
+    local ty = fy + (h - Typo.height(font)) / 2
     if o.detail then
         lg.setColor(tc[1], tc[2], tc[3], a)
-        Typo.text(font, label, x + 22, ty)
+        Typo.text(font, label, fx + 22, ty)
         lg.setColor(tc[1], tc[2], tc[3], a * 0.7)
-        Typo.text("small", o.detail, x, y + push + (h - Typo.height("small")) / 2, "right", w - 22)
+        Typo.text("small", o.detail, fx, fy + (h - Typo.height("small")) / 2, "right", w - 22)
     else
         lg.setColor(tc[1], tc[2], tc[3], a)
-        Typo.text(font, label, x, ty, "center", w)
+        Typo.text(font, label, fx, ty, "center", w)
     end
 
-    -- focus chevron outside the button: clear focus for controller navigation
+    -- focus arrow outside the button: clear focus for controller navigation
     if o.marker ~= false and s > 0.02 then
-        local mx = x - 14 - (1 - s) * 16 + sin(S.time * 5) * 2
-        local my = cy + push / 2
-        lg.setColor(face[1], face[2], face[3], s * a)
-        lg.polygon("fill", mx - 6, my - 7, mx + 3, my, mx - 6, my + 7)
+        local mx = fx - 12 - (1 - s) * 16 + sin(S.time * 5) * 2
+        local my = fy + h / 2
+        ink(s * a)
+        lg.polygon("fill", mx - 9, my - 9, mx + 3, my, mx - 9, my + 9)
     end
 end
 
@@ -376,10 +321,11 @@ local function polygon(mode, x, y, r, sides, rot)
     lg.polygon(mode, v)
 end
 
+-- Orbits of the satellites around the composition (ellipses, tilted).
 local ORBITS = {
-    { a = 1.00, b = 0.30, tilt = -0.32, speed = 0.42, sats = { 0, pi }, color = P.cyan, size = 1.0 },
-    { a = 0.80, b = 0.46, tilt = 0.62, speed = -0.62, sats = { 1.3 }, color = P.magenta, size = 0.85 },
-    { a = 0.64, b = 0.22, tilt = 1.45, speed = 0.9, sats = { 2.4 }, color = P.gold, size = 0.7 },
+    { a = 1.00, b = 0.34, tilt = -0.32, speed = 0.42, sats = { 0, pi }, color = P.blue, size = 1.0 },
+    { a = 0.82, b = 0.48, tilt = 0.62, speed = -0.55, sats = { 1.3 }, color = P.red, size = 0.85 },
+    { a = 0.66, b = 0.24, tilt = 1.45, speed = 0.8, sats = { 2.4 }, color = P.green, size = 0.75 },
 }
 
 local function orbitPoint(o, r, th)
@@ -388,16 +334,15 @@ local function orbitPoint(o, r, th)
     return ex * ct - ey * st, ex * st + ey * ct, sin(th)
 end
 
-local function drawOrbitHalf(cx, cy, r, o, front, a)
+local function drawOrbit(cx, cy, r, o, a)
     local pts = {}
-    local from = front and 0 or pi
-    for i = 0, 32 do
-        local x, y = orbitPoint(o, r, from + i / 32 * pi)
+    for i = 0, 64 do
+        local x, y = orbitPoint(o, r, i / 64 * 2 * pi)
         pts[#pts + 1] = cx + x
         pts[#pts + 1] = cy + y
     end
-    lg.setColor(o.color[1], o.color[2], o.color[3], (front and 0.32 or 0.11) * a)
-    lg.setLineWidth(front and 1.4 or 1)
+    ink(0.55 * a)
+    lg.setLineWidth(1.4)
     lg.line(pts)
 end
 
@@ -407,89 +352,80 @@ local function drawSatellites(cx, cy, r, a, t, front)
             local th = t * o.speed + ph
             local x, y, z = orbitPoint(o, r, th)
             if (z >= 0) == front then
-                local depth = 0.78 + 0.3 * z
-                local c = o.color
-                -- trail
-                lg.setBlendMode("add")
-                for k = 1, 7 do
-                    local tx, ty = orbitPoint(o, r, th - k * 0.07 * (o.speed > 0 and 1 or -1))
-                    lg.setColor(c[1], c[2], c[3], (0.22 - k * 0.028) * a * depth)
-                    lg.circle("fill", cx + tx, cy + ty, r * 0.022 * o.size * depth * (1 - k * 0.09))
-                end
-                glow(cx + x, cy + y, r * 0.2 * o.size * depth, c, 0.32 * a * depth)
-                lg.setBlendMode("alpha")
-                local sr = r * 0.05 * o.size * depth
-                lg.setColor(c[1] * 0.25, c[2] * 0.25, c[3] * 0.3, a)
-                polygon("fill", cx + x, cy + y, sr, 4, t * 1.5 + ph)
-                lg.setColor(c[1], c[2], c[3], a * (0.6 + 0.4 * depth))
-                lg.setLineWidth(1.6)
-                polygon("line", cx + x, cy + y, sr, 4, t * 1.5 + ph)
-                lg.setColor(1, 1, 1, 0.8 * a * depth)
-                lg.circle("fill", cx + x, cy + y, sr * 0.28)
+                local sr = r * 0.06 * o.size * (0.85 + 0.2 * z)
+                local rot = t * 1.2 + ph
+                lg.setColor(P.shadow[1], P.shadow[2], P.shadow[3], 0.3 * a)
+                polygon("fill", cx + x + 3, cy + y + 4, sr, 4, rot)
+                lg.setColor(o.color[1], o.color[2], o.color[3], a)
+                polygon("fill", cx + x, cy + y, sr, 4, rot)
+                ink(a)
+                lg.setLineWidth(1.8)
+                polygon("line", cx + x, cy + y, sr, 4, rot)
             end
         end
     end
 end
 
+-- The composition: large ochre disc, blue triangle, red square, ink bar and a
+-- small paper circle; each element turns slowly at its own pace. Hard shadows.
 local function drawCore(cx, cy, r, a, t, flare)
-    local b = 1 + 0.03 * sin(t * 1.3)
-    local R0, R1 = r * 0.34 * b, r * 0.2 * b
-    lg.setBlendMode("add")
-    glow(cx, cy, r * 1.25, P.teal, 0.22 * a)
-    glow(cx, cy, r * 0.62, P.cyan, (0.26 + 0.3 * flare) * a)
-    lg.setBlendMode("alpha")
-
-    -- hexagon shell with facets
-    local rot = t * 0.22
-    lg.setColor(0.035, 0.03, 0.10, 0.92 * a)
-    polygon("fill", cx, cy, R0, 6, rot)
-    lg.setColor(P.violet[1], P.violet[2], P.violet[3], 0.14 * a)
-    polygon("fill", cx, cy, R0 * 0.8, 6, -rot * 0.6)
-    lg.setLineWidth(1)
-    for i = 0, 5 do
-        local an = rot + i * pi / 3
-        lg.setColor(P.cyan[1], P.cyan[2], P.cyan[3], (i % 2 == 0 and 0.22 or 0.1) * a)
-        lg.line(cx, cy, cx + cos(an) * R0, cy + sin(an) * R0)
+    local b = 1 + 0.02 * sin(t * 1.3) + 0.06 * flare
+    local R = r * 0.46 * b
+    local sh = P.shadow
+    local function shadowed(fn) -- draw a shape twice: shadow, then itself
+        lg.setColor(sh[1], sh[2], sh[3], 0.32 * a)
+        fn(7, 9, true)
+        fn(0, 0, false)
     end
-    lg.setColor(P.cyan[1], P.cyan[2], P.cyan[3], 0.95 * a)
-    lg.setLineWidth(2.2)
-    polygon("line", cx, cy, R0, 6, rot)
-    lg.setColor(P.cyan[1], P.cyan[2], P.cyan[3], 0.25 * a)
-    lg.setLineWidth(1)
-    polygon("line", cx, cy, R0 * 1.12, 6, rot)
-
-    -- counter-rotating inner triangle
-    local rot2 = -t * 0.55
-    lg.setColor(P.magenta[1], P.magenta[2], P.magenta[3], 0.16 * a)
-    polygon("fill", cx, cy, R1, 3, rot2)
-    lg.setColor(P.magenta[1], P.magenta[2], P.magenta[3], 0.85 * a)
-    lg.setLineWidth(1.8)
-    polygon("line", cx, cy, R1, 3, rot2)
-
-    -- nucleus
-    local nr = r * 0.048 * (1 + 0.12 * sin(t * 3.1) + 0.5 * flare)
-    lg.setBlendMode("add")
-    glow(cx, cy, nr * 5, P.cyan, 0.55 * a)
-    lg.setColor(0.85, 1, 1, a)
-    lg.circle("fill", cx, cy, nr)
-    lg.setBlendMode("alpha")
+    -- disc
+    shadowed(function(ox, oy, isShadow)
+        if not isShadow then lg.setColor(P.ochre[1], P.ochre[2], P.ochre[3], a) end
+        lg.circle("fill", cx + ox, cy + oy, R, 64)
+        if not isShadow then ink(a); lg.setLineWidth(2.5); lg.circle("line", cx, cy, R, 64) end
+    end)
+    -- square, offset down-right
+    local qa = -0.12 + sin(t * 0.3) * 0.08
+    shadowed(function(ox, oy, isShadow)
+        if not isShadow then lg.setColor(P.red[1], P.red[2], P.red[3], a) end
+        polygon("fill", cx + R * 0.55 + ox, cy + R * 0.5 + oy, R * 0.5, 4, qa + pi / 4)
+        if not isShadow then ink(a); lg.setLineWidth(2.5); polygon("line", cx + R * 0.55, cy + R * 0.5, R * 0.5, 4, qa + pi / 4) end
+    end)
+    -- triangle, turning slowly
+    local ta = -pi / 2 + sin(t * 0.25) * 0.25
+    shadowed(function(ox, oy, isShadow)
+        if not isShadow then lg.setColor(P.blue[1], P.blue[2], P.blue[3], a) end
+        polygon("fill", cx - R * 0.28 + ox, cy - R * 0.12 + oy, R * 0.72, 3, ta)
+        if not isShadow then ink(a); lg.setLineWidth(2.5); polygon("line", cx - R * 0.28, cy - R * 0.12, R * 0.72, 3, ta) end
+    end)
+    -- ink bar across the composition
+    local ba = 0.5 + t * 0.12
+    ink(a)
+    lg.setLineWidth(R * 0.09)
+    lg.line(cx - cos(ba) * R * 1.25, cy - sin(ba) * R * 1.25, cx + cos(ba) * R * 1.25, cy + sin(ba) * R * 1.25)
+    -- paper eye
+    lg.setColor(P.card[1], P.card[2], P.card[3], a)
+    lg.circle("fill", cx - R * 0.28, cy - R * 0.12, R * 0.16, 32)
+    ink(a)
+    lg.setLineWidth(2)
+    lg.circle("line", cx - R * 0.28, cy - R * 0.12, R * 0.16, 32)
+    lg.circle("fill", cx - R * 0.28, cy - R * 0.12, R * 0.06, 16)
 end
 
 -- The whole motif; r = orbit radius.
 local function drawMotif(cx, cy, r, a, t)
     local flare = S.pulseAge >= 0 and max(0, 1 - S.pulseAge / 0.6) or 0
-    for _, o in ipairs(ORBITS) do drawOrbitHalf(cx, cy, r, o, false, a) end
+    for _, o in ipairs(ORBITS) do drawOrbit(cx, cy, r, o, a) end
     drawSatellites(cx, cy, r, a, t, false)
     drawCore(cx, cy, r, a, t, flare)
-    for _, o in ipairs(ORBITS) do drawOrbitHalf(cx, cy, r, o, true, a) end
     drawSatellites(cx, cy, r, a, t, true)
     if S.pulseAge >= 0 and S.pulseAge < 1.8 then
+        -- concentric print rings travel outwards from time to time
         local k = S.pulseAge / 1.8
-        lg.setBlendMode("add")
-        lg.setColor(P.cyan[1], P.cyan[2], P.cyan[3], (1 - k) * 0.45 * a)
-        lg.setLineWidth(2)
-        polygon("line", cx, cy, r * (0.36 + k * 1.5), 6, t * 0.22)
-        lg.setBlendMode("alpha")
+        ink((1 - k) * 0.6 * a)
+        lg.setLineWidth(2.5)
+        lg.circle("line", cx, cy, r * (0.5 + k * 1.2), 64)
+        lg.setLineWidth(1.2)
+        lg.circle("line", cx, cy, r * (0.42 + k * 1.2), 64)
     end
 end
 
@@ -497,29 +433,29 @@ local function drawShapes(game, a)
     for _, s in ipairs(S.shapes) do
         local px, py = S.parallax.x * 14 * s.depth, S.parallax.y * 10 * s.depth
         local c = s.color
+        local x, y = s.x - px, s.y - py
         if s.filled then
-            lg.setColor(c[1], c[2], c[3], s.alpha * 0.35 * a)
-            polygon("fill", s.x - px, s.y - py, s.r, s.sides, s.rot)
+            lg.setColor(P.shadow[1], P.shadow[2], P.shadow[3], s.alpha * 0.3 * a)
+            polygon("fill", x + 3, y + 4, s.r, s.sides, s.rot)
+            lg.setColor(c[1], c[2], c[3], s.alpha * a)
+            polygon("fill", x, y, s.r, s.sides, s.rot)
         end
-        lg.setColor(c[1], c[2], c[3], s.alpha * a)
-        lg.setLineWidth(0.8 + s.depth)
-        polygon("line", s.x - px, s.y - py, s.r, s.sides, s.rot)
+        ink(s.alpha * a)
+        lg.setLineWidth(1 + s.depth)
+        polygon("line", x, y, s.r, s.sides, s.rot)
     end
 end
 
+-- Paper specks: tiny ink dots drifting up.
 local function drawDust(a)
-    lg.setBlendMode("add")
     for _, d in ipairs(S.dust) do
         local x = d.x + sin(S.time * 0.5 + d.phase) * d.sway - S.parallax.x * 6 * d.depth
-        local tw = 0.5 + 0.5 * sin(S.time * d.tw + d.phase)
-        lg.setColor(0.7, 0.85, 1, (0.08 + 0.22 * tw) * d.depth * a)
-        lg.circle("fill", x, d.y - S.parallax.y * 4 * d.depth, d.size)
+        ink(0.18 * d.depth * a)
+        lg.rectangle("fill", x, d.y - S.parallax.y * 4 * d.depth, d.size * 1.4, d.size * 1.4)
     end
-    lg.setBlendMode("alpha")
 end
 
--- Draws the backdrop (screen space) and the motif scene. Call between the world
--- and the bloom pass, so the motif gets bloom while the UI stays crisp.
+-- Draws the backdrop (screen space) and the motif scene.
 function Menu.drawScene(game, scale, settings)
     if S.amount <= 0 then return end
     local w, h = game.viewW, game.viewH
@@ -542,17 +478,7 @@ function Menu.drawScene(game, scale, settings)
         motifA = 1 - smooth((S.outro.t - 0.55) / 0.4)
     end
 
-    local shaded = Post.menuBackground({
-        fade = bgFade, time = S.time,
-        core = { mx / w, my / h }, coreRadius = r / h,
-        drift = { S.parallax.x * 0.08, S.parallax.y * 0.06 },
-        pulse = S.pulseAge,
-    }, settings)
-    if not shaded then -- shader unavailable: plain backdrop
-        local bg = config.colors.background
-        lg.setColor(bg[1], bg[2], bg[3], bgFade)
-        lg.rectangle("fill", 0, 0, lg.getDimensions())
-    end
+    Post.menuBackground({ fade = bgFade, time = S.time, drift = { S.parallax.x, S.parallax.y } }, settings)
 
     lg.push()
     lg.scale(scale)
@@ -569,45 +495,55 @@ end
 
 ---------------------------------------------------------------- drawing: logo
 
--- Title in the original style: pixel font, per-letter wave, light magenta/cyan split.
--- Letters drop in one by one on intro. cx = center, top = cap top, maxW = width limit.
--- Drawn at the font's native dot size (crisp), shrunk only when it does not fit.
+-- Title in the geometric sans: per-letter wave with a hard offset ink shadow and a
+-- colored underline bar. Letters drop in one by one on intro. cx = center,
+-- top = cap top, maxW = width limit.
 function Menu.drawLogo(cx, top, maxW, alpha, t, introT)
     if alpha <= 0.003 then return end
-    local str = Font.upper(config.title)
+    local str = Typo.prep("logo", config.title)
     local f = Typo.font("logo")
     local scale = Typo.scale()
     local k = min(1, maxW / (f:getWidth(str) / scale)) / scale
     local total = f:getWidth(str) * k
     local size = Typo.height("logo") * k * scale
     local x = cx - total / 2
-    lg.setBlendMode("add")
-    glow(cx, top + size / 2, total * 0.6, P.cyan, 0.1 * alpha * smooth((introT - 0.3) / 0.8), 0.9)
-    lg.setBlendMode("alpha")
+    local sh = max(2, size * 0.07)
     lg.setFont(f)
     local i = 0
     for ch in str:gmatch("[%z\1-\127\194-\244][\128-\191]*") do
         local e = Tween.outBack(clamp01((introT - 0.3 - i * 0.045) / 0.5))
         local a = alpha * clamp01(e * 1.6)
-        local dy = (1 - e) * -60 + sin(t * 2.2 + i * 0.45) * 3 * clamp01(introT - 0.9)
+        local dy = (1 - e) * -60 + sin(t * 2.2 + i * 0.45) * 2.5 * clamp01(introT - 0.9)
         local y = top + dy
-        lg.setBlendMode("add")
-        lg.setColor(P.magenta[1], P.magenta[2], P.magenta[3], 0.3 * a)
-        lg.print(ch, x - 1.5, y, 0, k, k)
-        lg.setColor(P.cyan[1], P.cyan[2], P.cyan[3], 0.3 * a)
-        lg.print(ch, x + 1.5, y, 0, k, k)
-        lg.setBlendMode("alpha")
+        ink(a)
+        lg.print(ch, x + sh, y + sh * 1.2, 0, k, k)
         local c = config.colors.player
         lg.setColor(c[1], c[2], c[3], a)
         lg.print(ch, x, y, 0, k, k)
         x = x + f:getWidth(ch) * k
         i = i + 1
     end
+    -- underline: three color blocks that slide in after the letters
+    local u = smooth((introT - 0.9) / 0.5) * alpha
+    if u > 0.003 then
+        local uw = total * u
+        local uy = top + size * 1.28
+        local seg = uw / 3
+        local cols = { P.red, P.ochre, P.blue }
+        for s = 1, 3 do
+            local c = cols[s]
+            lg.setColor(c[1], c[2], c[3], alpha)
+            lg.rectangle("fill", cx - uw / 2 + (s - 1) * seg, uy, seg, max(4, size * 0.12))
+        end
+        ink(alpha)
+        lg.setLineWidth(2)
+        lg.rectangle("line", cx - uw / 2, uy, uw, max(4, size * 0.12))
+    end
 end
 
 ---------------------------------------------------------------- drawing: front
 
--- Logo and buttons of the main menu pages (drawn by the UI layer, no bloom).
+-- Logo and buttons of the main menu pages (drawn by the UI layer).
 function Menu.drawFront(game)
     local L = Menu.layout(game)
     local logoA = S.logoK.x
