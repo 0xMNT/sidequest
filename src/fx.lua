@@ -1,5 +1,5 @@
 -- Visual effects driven by gameplay events: particles, geometric shards,
--- damage numbers, screen shake (trauma), flashes, grid pulse, player trail.
+-- damage numbers, screen shake (trauma), hit-stop, grid pulse, player trail.
 -- Presentation only: reads event payloads, never changes the game.
 local config = require("src.config")
 local W = require("src.data.weapons")
@@ -23,15 +23,15 @@ function FX.reset()
     FX.trailTimer = 0
     FX.trauma = 0
     FX.shakeX, FX.shakeY, FX.shakeRot = 0, 0, 0
-    FX.flash = { 0, 0, 0, 0 } -- rgb + amount (additive)
-    FX.chroma = 0
     FX.pulse = { x = 0, y = 0, age = -1 }
+    FX.hitStop = 0   -- seconds of near-frozen simulation after heavy impacts
     FX.ripples = {}  -- shock ripples on the floor grid { x, y, age, strength }, max 6
     FX.lights = {}   -- short local light impulses on the floor { x, y, radius, intensity, life, color }
     FX.ship = { stretch = 0, bank = 0, lastVx = 0, lastVy = 0, lastAngle = nil }
 end
 
 FX.time = 0
+FX.hitStop = 0
 FX.reset()
 
 function FX.setSettings(s) settings = s end
@@ -71,8 +71,8 @@ local function ring(x, y, color, radius, life, width)
           color = color, drag = 0, width = width or 3 })
 end
 
-local function glow(x, y, color, radius, life)
-    add({ kind = "glow", x = x, y = y, vx = 0, vy = 0, radius = radius, life = life, maxLife = life,
+local function disc(x, y, color, radius, life)
+    add({ kind = "disc", x = x, y = y, vx = 0, vy = 0, radius = radius, life = life, maxLife = life,
           color = color, drag = 0 })
 end
 
@@ -113,9 +113,8 @@ function FX.addLight(x, y, radius, intensity, life, color)
     list[#list + 1] = { x = x, y = y, radius = radius, intensity = intensity, life = life, maxLife = life, color = color }
 end
 
-function FX.flashScreen(r, g, b, a)
-    local f = FX.flash
-    if a > f[4] then f[1], f[2], f[3], f[4] = r, g, b, a end
+function FX.addHitStop(s)
+    FX.hitStop = max(FX.hitStop or 0, min(0.16, s))
 end
 
 local function damageText(e, x, y, dmg, roll)
@@ -152,7 +151,7 @@ function FX.event(name, a)
             sparks(a.x, a.y, c, 3, 200, 1.6, 0.15, cos(a.angle), sin(a.angle), 0.8)
             if a.weapon == "laser" then FX.addLight(a.x, a.y, 70, 0.6, 0.12, c) end
         elseif a.weapon == "pulse" then
-            glow(a.x, a.y, c, 40, 0.18)
+            disc(a.x, a.y, c, 40, 0.18)
             FX.addRipple(a.x, a.y, 0.35)
         end
     elseif name == "hit" then
@@ -167,11 +166,12 @@ function FX.event(name, a)
         local c = a.color
         shards(a.x, a.y, a.shape, a.radius, a.rot or 0, c, big and 240 or 190, a.nx, a.ny, big and 0.9 or 0.6)
         sparks(a.x, a.y, c, big and 26 or 9, big and 380 or 260, 2.2, big and 0.8 or 0.5)
-        glow(a.x, a.y, c, a.radius * (big and 5 or 3.2), big and 0.35 or 0.2)
+        disc(a.x, a.y, c, a.radius * (big and 5 or 3.2), big and 0.35 or 0.2)
         ring(a.x, a.y, c, a.radius * (big and 4.5 or 2.6), big and 0.5 or 0.32, big and 4 or 2.5)
         damageText(a.enemy, a.x, a.y - a.radius, a.dmg, a.roll)
         if big then
             FX.addTrauma(0.2)
+            FX.addHitStop(a.boss and 0.12 or 0.045)
             FX.addRipple(a.x, a.y, a.boss and 1.2 or 0.45)
             FX.addLight(a.x, a.y, a.radius * 5, 0.7, 0.3, c)
         else
@@ -181,9 +181,10 @@ function FX.event(name, a)
         local small = a.kind == "bomblet"
         local c = a.kind == "wildfire" and FIRE or W.types.cluster.color
         ring(a.x, a.y, c, a.radius * 1.1, small and 0.25 or 0.4, small and 2.5 or 4)
-        glow(a.x, a.y, c, a.radius * 1.2, small and 0.18 or 0.28)
-        glow(a.x, a.y, { 1, 1, 0.9 }, a.radius * 0.5, 0.1)
+        disc(a.x, a.y, c, a.radius * 1.2, small and 0.18 or 0.28)
+        disc(a.x, a.y, config.palette.card, a.radius * 0.5, 0.1)
         sparks(a.x, a.y, c, small and 5 or 14, small and 220 or 360, 2, small and 0.3 or 0.5)
+        if not small then shards(a.x, a.y, "triangle", a.radius * 0.35, random() * pi, c, 240, 0, 0, 0.5) end
         FX.addTrauma(small and 0.03 or 0.09)
         if not small then
             FX.addRipple(a.x, a.y, a.kind == "wildfire" and 0.35 or 0.6)
@@ -195,17 +196,16 @@ function FX.event(name, a)
     elseif name == "shatter" then
         shards(a.x, a.y, "hexagon", a.radius * 1.2, random() * pi, ICE, 300, 0, 0, 0.7)
         sparks(a.x, a.y, ICE, 16, 340, 2, 0.5)
-        glow(a.x, a.y, ICE, a.radius * 4, 0.25)
+        disc(a.x, a.y, ICE, a.radius * 4, 0.25)
         FX.addTrauma(0.05)
         FX.addRipple(a.x, a.y, 0.35)
     elseif name == "hurt" then
         sparks(a.x, a.y, colors.hp, 18, 260, 2.2, 0.45)
         ring(a.x, a.y, colors.hp, 70, 0.3, 3)
         FX.addTrauma(0.45)
+        FX.addHitStop(0.07)
         FX.addRipple(a.x, a.y, 0.9)
         FX.addLight(a.x, a.y, 120, 0.8, 0.3, colors.hp)
-        FX.flashScreen(colors.hp[1], colors.hp[2] * 0.4, colors.hp[3] * 0.5, 0.22)
-        FX.chroma = max(FX.chroma, 0.006)
         if #FX.texts < fxc.maxTexts then
             FX.texts[#FX.texts + 1] = { x = a.x, y = a.y - 26, vx = 0, vy = -70, value = -a.amount,
                                         life = 0.9, maxLife = 0.9, pop = 1, hurt = true }
@@ -217,30 +217,24 @@ function FX.event(name, a)
         if a.powerup then c = require("src.data.items").powerups[a.powerup].color end
         ring(a.x, a.y, c, 90, 0.45, 3)
         sparks(a.x, a.y, c, 24, 320, 2.2, 0.6)
-        glow(a.x, a.y, c, 80, 0.3)
+        disc(a.x, a.y, c, 80, 0.3)
         FX.addRipple(a.x, a.y, a.powerup == "shockwave" and 1.4 or 0.5)
         FX.addLight(a.x, a.y, 110, 0.8, 0.4, c)
         if a.powerup == "shockwave" then
             FX.addTrauma(0.4)
-            FX.flashScreen(0.7, 1, 0.6, 0.25)
         end
     elseif name == "shield" or name == "revive" then
         ring(a.x, a.y, colors.player, 120, 0.6, 4)
         ring(a.x, a.y, colors.accent, 80, 0.45, 3)
         sparks(a.x, a.y, colors.player, 30, 300, 2.2, 0.7)
         FX.addRipple(a.x, a.y, 1.0)
-        FX.flashScreen(0.4, 0.9, 1, name == "revive" and 0.4 or 0.2)
     elseif name == "wave" then
         FX.addTrauma(0.22)
-        FX.flashScreen(0.9, 0.15, 0.35, 0.12)
     elseif name == "wavestart" then
-        FX.flashScreen(0.4, 0.9, 1, 0.2)
     elseif name == "bossspawn" then
         ring(a.x, a.y, colors.magenta, 220, 0.9, 5)
         FX.addRipple(a.x, a.y, 1.3)
         FX.addTrauma(0.5)
-        FX.flashScreen(1, 0.2, 0.6, 0.3)
-        FX.chroma = max(FX.chroma, 0.01)
     elseif name == "bossenrage" then
         ring(a.x, a.y, colors.hp, 180, 0.6, 5)
         FX.addTrauma(0.3)
@@ -251,10 +245,9 @@ function FX.event(name, a)
         sparks(a.x, a.y, a.color, 70, 600, 2.6, 1.2)
         sparks(a.x, a.y, colors.accent, 40, 500, 2.6, 1.2)
         FX.addRipple(a.x, a.y, 1.6)
+        FX.addHitStop(0.16)
         FX.addLight(a.x, a.y, 260, 1.0, 0.6, a.color)
         FX.addTrauma(0.8)
-        FX.flashScreen(1, 0.85, 0.6, 0.45)
-        FX.chroma = max(FX.chroma, 0.014)
     elseif name == "waveclear" then
         for i, e in ipairs(a.enemies or {}) do
             if i > 120 then break end
@@ -262,24 +255,18 @@ function FX.event(name, a)
         end
         ring(a.x, a.y, colors.accent, 600, 1.0, 5)
         FX.pulse.x, FX.pulse.y, FX.pulse.age = a.x, a.y, 0
-        FX.flashScreen(1, 0.85, 0.5, 0.3)
-        FX.chroma = max(FX.chroma, 0.008)
         FX.addTrauma(0.25)
     elseif name == "start" then
         FX.reset()
-        FX.flashScreen(0.4, 0.9, 1, 0.35)
     elseif name == "victory" then
         for k = 0, 2 do ring(a.x, a.y, k == 1 and colors.accent or colors.xp, 300 + k * 140, 1.0 + k * 0.3, 4) end
         sparks(a.x, a.y, colors.xp, 60, 600, 2.6, 1.4)
         sparks(a.x, a.y, colors.accent, 40, 500, 2.6, 1.4)
-        FX.flashScreen(0.6, 1, 0.7, 0.35)
     elseif name == "gameover" then
         shards(a.x, a.y, "triangle", a.radius * 1.4, a.angle or 0, colors.player, 260, 0, 0, 1.4)
         sparks(a.x, a.y, colors.player, 50, 420, 2.6, 1.1)
         ring(a.x, a.y, colors.player, 200, 0.8, 4)
         FX.addTrauma(0.7)
-        FX.flashScreen(1, 0.3, 0.45, 0.3)
-        FX.chroma = max(FX.chroma, 0.012)
     end
 end
 
@@ -309,8 +296,6 @@ function FX.update(dt, game)
     FX.shakeX = shake * (sin(t) * 0.6 + sin(t * 2.3 + 1.7) * 0.4)
     FX.shakeY = shake * (sin(t * 1.3 + 0.4) * 0.6 + sin(t * 2.9 + 3.1) * 0.4)
     FX.shakeRot = shake * 0.0015 * sin(t * 0.9 + 2.2)
-    FX.flash[4] = max(0, FX.flash[4] - dt * 2.2)
-    FX.chroma = max(0, FX.chroma - dt * 0.02)
     if FX.pulse.age >= 0 then
         FX.pulse.age = FX.pulse.age + dt
         if FX.pulse.age > 1.4 then FX.pulse.age = -1 end

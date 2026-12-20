@@ -17,7 +17,7 @@ local tverts -- table fallback
 local floor = math.floor
 
 if ffiOk then
-    pcall(ffi.cdef, "typedef struct { float x, y; uint8_t r, g, b, a; } neon_vertex;")
+    pcall(ffi.cdef, "typedef struct { float x, y; uint8_t r, g, b, a; } batch_vertex;")
 end
 
 local function alloc(size)
@@ -28,7 +28,7 @@ local function alloc(size)
         local ok, d = pcall(love.data.newByteData, cap * STRIDE)
         if ok and d and d.getFFIPointer then
             data = d
-            ptr = ffi.cast("neon_vertex*", d:getFFIPointer())
+            ptr = ffi.cast("batch_vertex*", d:getFFIPointer())
         end
     end
     if not ptr then

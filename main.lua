@@ -52,7 +52,13 @@ end
 
 function love.update(dt)
     local mx, my = Input.getMove()
-    game:update(dt, mx, my)
+    -- hit-stop: the simulation nearly freezes for a few frames on heavy impacts
+    local gdt = dt
+    if FX.hitStop > 0 then
+        FX.hitStop = math.max(0, FX.hitStop - dt)
+        if game.state == "playing" then gdt = dt * 0.06 end
+    end
+    game:update(gdt, mx, my)
 
     -- Presentation reacts to gameplay events; the logic never calls audio directly.
     local settingsChanged = false
@@ -90,7 +96,7 @@ function love.draw()
         lg.pop()
     end
     Menu.drawScene(game, scale, settings) -- menu backdrop and motif (also fades out into the game)
-    Post.bloomPass(settings) -- glow from the world only, UI stays crisp
+    Post.bloomPass(settings) -- no-op in the print style
     lg.push()
     lg.scale(scale)
     UI.draw(game, Input)
