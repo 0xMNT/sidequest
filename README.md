@@ -2,7 +2,7 @@
 
 Ein wellenbasiertes 2D-Action-Roguelite mit [LÖVE](https://love2d.org/) und Lua.
 Überstehe 20 Wellen und vier Bosse. Zwischen den Wellen baust du im Shop mit der Währung **Flux** deinen Build: Waffen, Waffen-Upgrades, Module, Attribute und Spezialteile.
-Die Grafik besteht nur aus geometrischen Formen, Neonfarben und Partikeln. Soundeffekte werden zur Laufzeit synthetisiert. Der Soundtrack ist eine eigene Komposition, die das Skript `tools/render_music.lua` offline als OGG rendert. Es gibt keine fremden Assets oder Samples.
+Die Grafik ist ein prozeduraler Print-Stil im Bauhaus-Geist: flache geometrische Formen auf warmem Papier, Tuschekonturen und harte Schatten. Soundeffekte werden zur Laufzeit synthetisiert. Der Soundtrack ist eine eigene Komposition, die das Skript `tools/render_music.lua` offline als OGG rendert. Es gibt keine fremden Assets oder Samples.
 
 Die Texte im Spiel sind auf Englisch.
 
@@ -85,7 +85,7 @@ Zu Beginn jeder Welle hast du volle LP. Es gibt keine Level-ups im Kampf: Fortsc
 - Rot markiert: zu wenig Flux. Mit Hinweis: kein Slot frei, schon vorhanden, Maximalstufe.
 - **Reroll:** kostet 5 Flux, jeder weitere Reroll im selben Shop +3. Der Aufschlag setzt sich nach jeder Welle zurück. Die Kosten stehen immer auf dem Button. Unbegrenzt, solange das Flux reicht.
 - **Seltenheit:** Die Chancen auf Selten, Episch und Legendär steigen mit der Welle und mit dem Attribut Glück.
-- **Sperren:** kostenlos. Gesperrte Angebote bleiben bei Rerolls und über die nächste Welle hinweg erhalten. Sie leuchten cyan und tragen ein geschlossenes Schloss.
+- **Sperren:** kostenlos. Gesperrte Angebote bleiben bei Rerolls und über die nächste Welle hinweg erhalten. Sie haben einen blauen Innenrahmen, einen kräftigeren Tuscherahmen und ein geschlossenes Schloss.
 
 ### Waffen
 
@@ -139,7 +139,7 @@ Synergien ändern die Mechanik, nicht nur Zahlen. Sie sind aktiv, sobald beide W
 
 ### Kisten und Power-ups
 
-Während einer Welle erscheinen alle 18–30 s Kisten in 220–480 Einheiten Abstand. Liegt eine Kiste außerhalb des Bildes, zeigt ein magentafarbener Indikator am Bildrand die Richtung: eine runde Plakette mit Kistensymbol, ein Pfeil und ein dezenter Puls. Er hält Abstand zu Rand und HUD und blendet aus, sobald die Kiste sichtbar ist. Nach 25 s verschwinden die Kisten. Inhalt:
+Während einer Welle erscheinen alle 18–30 s Kisten in 220–480 Einheiten Abstand. Liegt eine Kiste außerhalb des Bildes, zeigt ein Indikator am Bildrand die Richtung: eine runde Kartonplakette mit Tuscherand und Kistensymbol, ein Tuschepfeil und ein dezenter Ringpuls. Er hält Abstand zu Rand und HUD und blendet aus, sobald die Kiste sichtbar ist. Nach 25 s verschwinden die Kisten. Inhalt:
 
 - Flux, Reparatur (35 % LP), Waffe, Modul
 - Power-ups: Overdrive (+60 % Angriffstempo), Phasenschild (unverwundbar), Flux-Magnet, Zeitlupe (Gegner und Geschosse 60 % langsamer), Überladung (+50 % Schaden), Schockwelle
@@ -175,16 +175,18 @@ src/enemy.lua          Gegner und Bosse mit Statuseffekten
 src/projectile.lua     Geschosse (Frost, Eissplitter)
 src/spawner.lua        Spawnen pro Welle
 src/input.lua          Tastatur, Gamepad, Touch-Joystick → Bewegungsvektor und abstrakte Aktionen
-src/render.lua         Welt: Staub, Kisten, Flux, Gegner, Waffeneffekte, Geschosse, Spieler, Partikel
+src/render.lua         Welt: Kisten, Flux, Gegner, Waffeneffekte, Geschosse, Spieler, Partikel
 src/ui.lua             HUD, Pause/Ende, Einstellungen, Shop, Inventar, Popups, Werteansicht, Treffertests
 src/menu.lua           Hauptmenü: Hintergrund, Motiv, Titel, Übergänge, Button-Widget
-src/typo.lua           Schriften: Pixelschrift und TrueType, gemeinsame Text-API
+src/typo.lua           Schriften: geometrische Groteske und TrueType, gemeinsame Text-API
+src/geofont.lua        Prozedurale geometrische Groteske (Vektorpfade → ImageFont)
 src/fx.lua             Visuelle Effekte aus Gameplay-Events
-src/post.lua           Hintergrund-Shader und Postprocessing (Bloom, CRT)
+src/post.lua           Papier-Hintergrund (Shader) und Frame-Hooks, kein Postprocessing
 src/shaders.lua        GLSL-Quellen (GLSL ES 1.00 kompatibel)
-src/font.lua           Prozedurale Pixelschrift (ImageFont aus Bitmaps im Code)
 src/tween.lua          Springs und Easing
-src/shapes.lua         Neon-Formen für render.lua und ui.lua
+src/shapes.lua         Regelmäßige Formen für render.lua und ui.lua
+src/solid.lua          Flache Körper: harte Schatten, Zwei-Ton-Facetten, Squash and Stretch
+src/batch.lua          Dreiecks-Batcher (gestreamtes Mesh, FFI)
 src/settings.lua       Einstellungen dauerhaft speichern (settings.txt)
 src/audio/             Synthese und Sounddesign der Effekte, Wiedergabe (siehe Audio)
 assets/music/          Soundtrack (OGG, gerendert von tools/render_music.lua)
@@ -209,97 +211,80 @@ tools/check_shaders.lua  Kompiliert alle Shader mit glslangValidator
 
 ## Grafik und Game Feel
 
-### Stil
+### Stil: Bauhaus-Print
 
-- **Palette** (`config.colors`): tiefes Indigo als Grund, Cyan für den Spieler, warme Farben für Gegner, Gold für Flux, Magenta für Bosse und Akzente. Jedes Element hat eine eigene Farbe (Feuer orange, Blitz blassblau, Eis hellcyan, Explosion gold, Energie violett, Kinetik grün).
-- **Typografie** (`src/typo.lua`): zwei Schriftfamilien ohne Asset-Dateien.
-  - Für Titel, Überschriften und große Zahlen gibt es eine eigene 5×7-Pixelschrift (`src/font.lua`). Sie ist als Bitmaps im Code definiert. Die Punkte rasten auf ganze Bildschirmpixel ein.
-  - Für Fließtext, Buttons und kleine Texte dient die eingebaute TrueType-Schrift von LÖVE (Bitstream Vera Sans). Sie ist ruhiger und auch klein gut lesbar.
-  - Bei beiden Schriften ist `y` die Oberkante der Großbuchstaben, damit Layouts beide mischen können.
-- **Panels:** Shop-Karten und Slots haben abgeschrägte Ecken. Menü-Buttons und Einstellungen sind abgerundet.
-- **Körper mit Tiefe** (`src/solid.lua`): Spieler, Gegner, Flux, Kisten, Satelliten und Frostgeschosse sind gefüllte, facettierte Formen.
-  - Ein festes Licht von oben links beleuchtet jede Kante als eigene Facette. Zur Mitte hin geht sie in einen hellen Energiekern über.
-  - Kanten, die nach unten zeigen, werden extrudiert und bilden eine dunklere Seitenwand. Darunter liegt ein weicher Bodenschatten.
-  - Eine dunkle Außenkante trennt überlappende Körper, eine helle Kante markiert die beleuchtete Seite.
-  - Innere Elemente sind animiert: der Ring der Drohne pulsiert, im Sechseck dreht ein Innen-Sechseck gegenläufig, Bosse haben mehrere gegenläufige Ebenen.
-  - Glow ist reduziert: Nur Bosse haben einen Halo, und Bloom ist schwächer eingestellt.
-- **Gegner bleiben unterscheidbar:** rote Kugel-Drohne, oranges Dreieck, violettes Sechseck, Bosse mit eigenen Polygonen.
+- **Palette** (`config.palette` in `src/config.lua`, die einzige Stelle mit Farbwerten):
+
+  | Rolle | Farbe |
+  |---|---|
+  | Papier | `#EDE5D2` |
+  | Tusche (Konturen, Schatten, Schrift) | `#292820` |
+  | Spieler | `#315D78` (Blau) |
+  | normale Gegner | `#C74E42` (Rot) |
+  | schnelle Gegner | `#D9A441` (Ocker) |
+  | Elite-Gegner | `#806B98` (Violett) |
+  | Flux | `#4F8569` (Grün) |
+  | Raster | `#C9C0AA` |
+
+  Abgeleitete Töne (Kartenkarton, Schattenton, Himmelblau, Orange) mischt `config.mix` aus diesen Grundfarben. `config.colors`, Seltenheiten, Elemente, Waffen, Power-ups und Bosse greifen nur auf die Palette zu.
+- **Formen:** flach gefüllt, mit Tuschekontur. Größere Körper werfen einen harten, nach rechts unten versetzten Schatten. Es gibt keine Verläufe, keinen Glow, kein Bloom und keine additive Mischung.
+- **Typografie** (`src/typo.lua`):
+  - Titel, Überschriften, Buttons, HUD-Zahlen und Labels nutzen eine eigene geometrische Groteske (`src/geofont.lua`). Die Buchstaben sind Vektorpfade aus Linien und Bögen mit runden Gelenken. Beim Start werden sie in ein MSAA-Canvas gezeichnet und zu einer ImageFont aufgelöst. Es gibt keine Font-Dateien.
+  - Fließtext und Beschreibungen nutzen die eingebaute TrueType-Schrift von LÖVE (Bitstream Vera Sans).
+  - Bei beiden Schriften ist `y` die Oberkante der Großbuchstaben.
+- **Objekte:**
+  - Spieler: blaues Dreieck mit hellen und dunklen Facetten, Tuschekontur und Papier-Cockpit.
+  - Normale Gegner: rote Kreise mit einem Auge in Laufrichtung. Schnelle Gegner: ockerfarbene Dreiecke mit Querstreifen. Elite: größere violette Sechsecke mit gegenläufigem Innen-Sechseck.
+  - Bosse: Kompositionen aus Grundform, Papierscheibe, rotierendem Tuschebalken, gegenläufigem Dreieck und vier umlaufenden Quadraten.
+  - Flux: kleine grüne Rauten. Kisten: ockerfarbene Behälter mit Tuschedeckel, Riemen und Nieten.
+  - Kollisionsgrößen sind unverändert.
 
 ### Hauptmenü (`src/menu.lua`)
 
-- **Hintergrund-Shader** (`S.menu`):
-  - langsam fließende, domänen-verzerrte Farbverläufe in Violett, Blau und Türkis
-  - feine Konturwellen, ein atmender Lichthof hinter dem Motiv und gelegentliche Lichtimpulse
-  - Vignette, eine langsam rollende Helligkeitswelle und dezentes Film Grain
-  - Bei niedrigen Partikel- und Bloom-Werten rechnet der Shader mit weniger Noise-Oktaven.
-- **Motiv:** ein schwebender Energiekern.
-  - Aufbau: eine Sechseck-Hülle mit Facetten, ein gegenläufig drehendes Dreieck und ein pulsierender Kern.
-  - Drei geneigte Umlaufbahnen tragen Satelliten mit Leuchtspuren. Satelliten hinter dem Kern sind dunkler und kleiner.
-  - Alle paar Sekunden sendet der Kern einen Lichtimpuls aus.
-- **Atmosphäre:** schwebende, langsam rotierende geometrische Formen in drei Tiefenebenen und aufsteigender Staub. Dazu kommt eine Parallaxe nach Mausposition mit langsamer Eigenbewegung.
-- **Titel:** Pixelschrift in Cyan mit Wellenbewegung pro Buchstabe und leichtem Magenta/Cyan-Versatz. Die Buchstaben fallen beim Start einzeln ein.
-- **Buttons:**
-  - Aufbau: gefüllte, abgerundete Flächen mit Lippe (Tiefe), weichem Schatten und Glanzverlauf.
-  - Nur der fokussierte Button leuchtet. Er federt größer, und ein Pfeil links markiert ihn, damit der Fokus bei Controller-Bedienung klar ist.
-  - „Play“ ist als Primäraktion türkis. Bestätigen drückt den Button sichtbar ein.
-  - Pause, Game over und Einstellungen nutzen dasselbe Widget.
-- **Übergänge:**
-  - Beim Start blendet der Hintergrund aus Schwarz ein. Danach erscheint das Motiv mit Federung, der Titel fällt ein, und die Buttons folgen versetzt.
-  - Zu den Einstellungen tritt das Motiv zurück, der Titel weicht nach oben aus, und die Einstellungskarte gleitet herein.
-  - Bei „Play“ fliegt der Kern zur Bildmitte und schrumpft zum Spielerschiff, während der Menühintergrund in die Spielwelt überblendet.
-- **Layout:** Im Querformat stehen Titel und Buttons links, das Motiv rechts. Im Hochformat ist alles zentriert und untereinander.
+- **Hintergrund:** dasselbe Papier wie im Spiel, das langsam driftet.
+- **Motiv:** eine Bauhaus-Komposition aus ockerfarbener Scheibe, blauem Dreieck, rotem Quadrat, Tuschebalken und Papierauge, jeweils mit hartem Schatten. Drei geneigte Umlaufbahnen tragen kleine farbige Quadrate. Alle paar Sekunden laufen konzentrische Ringe nach außen.
+- **Atmosphäre:** schwebende Papierschnitt-Formen in drei Tiefenebenen und feine Papierpartikel, mit Parallaxe nach Mausposition.
+- **Titel:** geometrische Groteske in Blau mit hartem Tuscheschatten und Wellenbewegung pro Buchstabe. Darunter fährt ein Balken in Rot, Ocker und Blau ein. Die Buchstaben fallen beim Start einzeln ein.
+- **Buttons:** Kartonfläche mit Tuscherahmen und hartem Schatten. Der fokussierte Button hebt sich (der Schatten wächst) und bekommt einen farbigen Streifen links. Ein Pfeil links markiert den Fokus für Controller. „Play“ ist ocker. Bestätigen drückt den Button flach auf das Papier. Pause, Game over und Einstellungen nutzen dasselbe Widget.
+- **Übergänge und Layout:** unverändert (Intro, Einstellungen, Flug ins Spiel; Querformat links/rechts, Hochformat zentriert).
 
-### Hintergrund und Postprocessing
+### Hintergrund
 
 | Stufe | Inhalt |
 |---|---|
-| Ferne Ebene (Shader) | dunkler Farbverlauf und Nebel, nur über die Zeit animiert. Kamera und Spieler verändern hier weder Farbe noch Form. |
-| Mittlere Ebene (Screen Space) | wenig Staub in drei Tiefen und große, schwache Drahtgitter-Formen. Sie scrollen langsamer als die Welt (Parallax 0,12–0,4) und reagieren nicht auf Screen Shake. |
-| Spielfläche (Shader) | Raster mit 64er- und 256er-Linien, fest in Weltkoordinaten verankert. Es scrollt mit der Kamera und dem Screen Shake und liefert so räumliche Referenzpunkte. Lokale Lichter (Spieler, Explosionen, Laser-Mündungen, Bomben, Frostgeschosse) heben die Linien an. Schockwellen (Explosionen, starke Kills, Treffer am Spieler, Bosse, Puls-Waffe, Kisten) biegen das Raster kurz und lassen es aufleuchten, höchstens 6 gleichzeitig. Am Wellenende läuft ein Lichtring durch das Raster. |
-| Welt | Schatten, facettierte Körper, Effekte; dazu Screen Shake |
+| Papier (Shader) | Cremefarbener Grund mit Faserrauschen und Korn. Ein feines Punktraster (alle 32 Einheiten, kräftiger alle 128) und wenige kleine Bodenmarken (Kreuz, Ring, Dreieck, Striche) sind fest in Weltkoordinaten verankert und scrollen mit Kamera und Screen Shake. Keine großen Formen, keine Farbänderung oder Verzerrung durch Bewegung. Leichte Vignette. |
+| Welt | harte Schatten, flache Körper, Effekte; dazu Screen Shake |
 | Overlays (Screen Space) | Kistenindikatoren, UI |
-| Bloom | Bright Pass und Gauß-Blur in 1/4-Auflösung (günstig auf Mobile). Er wirkt nur auf die Welt, die UI bleibt scharf. |
-| CRT | Scanlines, Film Grain, sehr leichte chromatische Aberration am Rand, Vignette |
-| Flash | additive Farbblitze bei Treffer, Wellenstart, Wellenende, Boss, Schockwelle, Sieg und Game over |
 
-Sind CRT und Bloom auf 0 %, werden keine Canvases genutzt. Das ist der günstigste Pfad für schwache Geräte. Kompiliert ein Shader nicht, wird nur dieser Effekt ausgelassen.
+Es gibt kein Postprocessing und keine Canvases im Frame. Kompiliert der Shader nicht, wird eine flache Papierfläche gezeichnet.
 
 ### Game Feel
 
-- **Gegner:** Sie wachsen beim Spawnen mit Überschwinger ins Bild und blitzen bei Treffern weiß. Statuseffekte sind sichtbar: gefroren (Eisschale), unterkühlt (Eisring), brennend (Flammenpunkte), betäubt (kreisende Funken).
-- **Bosse:** eigene Formen mit rotierenden Innenringen, rote Vorwarnlinie vor dem Ansturm, pulsierender Rand im Rage-Modus, Boss-Leiste im HUD.
-- **Waffen:** Strahl mit Glühkern, Zickzack-Blitze (eisblau bei Supraleiter), Eisdiamanten mit Spur, Bomben im Bogen mit Schatten und Zielmarker, rotierende Satelliten, Schockringe.
-- **Explosionen und Kills:** Umrisse zerfallen in rotierende Splitter, dazu Funken, Lichtblitz und Ring. Treffer-Funken haben die Farbe des Elements.
-- **Flux:** goldene Splitter springen aus Gegnern, fliegen mit Leuchtspur zum Spieler. Aufeinanderfolgende Pickups steigen tonal (Combo).
-- **Schadenszahlen:** wachsen mit dem Schaden, starke Würfe gold, schnelle Treffer auf denselben Gegner werden zusammengefasst.
-- **Screen Shake:** Trauma-Modell mit weichem Rauschen.
-- **Kamera:** weich nachgeführt, mit leichtem Vorausblick in Bewegungsrichtung (höchstens 52 Einheiten, `config.camera`). Zwei Glättungsstufen erster Ordnung, deshalb schwingt nichts nach. Der Spieler sitzt beim Laufen etwas hinter der Bildmitte.
-- **Bewegung:**
-  - Eine kurze Leuchtspur hinter dem Schiff verjüngt sich und läuft nach dem Anhalten aus.
-  - Energiepartikel hängen von der Geschwindigkeit ab: Menge, Größe und Tempo wachsen mit ihr.
-  - Das Schiff streckt sich beim Beschleunigen, staucht beim Abbremsen und neigt sich in Kurven.
-  - Es schwebt über seinem Schatten. Der Triebwerkskern wird mit der Geschwindigkeit heller.
-- **Wellen:** Banner „Welle N“ beim Start (Bosswellen in Magenta mit Bossname), Strahlenkranz und Raster-Puls beim Wellenende.
-- **Shop-Karten:** fallen versetzt mit Federung ins Bild; beim Reroll drehen sie sich um (Kartenrückseite); Kauf: Karte federt, „−Preis ◆“ steigt auf, „Verkauft“-Stempel springt auf; unbezahlbar: Karte wackelt mit Fehlerton; gesperrt: cyan Glow und Schloss-Animation. Seltenheit: Lauflicht am Rand, Funkeln und pulsierender Glow.
-- **Slots:** federn bei Kauf, Kombinieren und Ausrüsten; Stufen-Punkte; goldenes Dreieck bei möglicher Kombination; Tooltip mit Werten.
-- **HUD:** LP-Leiste mit verzögertem Schadensstück, Waffen-Leiste mit Abklingzeit, Power-ups mit Restzeit, Wellen-Timer (letzte 10 s gold), Flux-Zähler zählt animiert, Meldungen für Kistenfunde.
+Rückmeldung kommt über Form und Bewegung statt über Leuchten:
+
+- **Squash and Stretch:** Getroffene Gegner stauchen sich kurz und blitzen in Kartonfarbe. Beim Spawnen wachsen sie mit Überschwinger. Das Schiff streckt sich beim Beschleunigen, staucht beim Abbremsen und neigt sich in Kurven.
+- **Hit-Stop:** Bei starken Kills (ca. 0,05 s), Treffern am Spieler (ca. 0,07 s), Bosskills (0,12 s) und Bosstod (0,16 s) läuft die Simulation für einen Moment fast still. Das betrifft nur das Spiel, nicht Menü oder Shop.
+- **Kamera:** weich nachgeführt mit leichtem Vorausblick (`config.camera`). Screen Shake nach Trauma-Modell.
+- **Waffen:** Laser als kräftige rote Linie auf Tuschekante, Blitze als eckiger Zickzack in Ocker (Himmelblau bei Supraleiter), Frost als geometrische Kristallrauten, Bomben im Bogen mit hartem Bodenschatten und gestricheltem Zielkreis, Explosionen als wachsende Kreise mit polygonalen Splittern, Satelliten als violette Quadrate auf sichtbaren, gestrichelten Bahnen, Schockwellen als konzentrische Ringe.
+- **Partikel:** Dreiecke (Splitter), Kreise und Ringe, Linien (Funken), Quadrate (Staub). Alle normal gemischt.
+- **Statuseffekte:** gefroren (Kristallkranz), unterkühlt (Ring), brennend (rote Flammen-Dreiecke), betäubt (kreisende Quadrate).
+- **Schadenszahlen:** geometrische Schrift mit Kartonrand, wachsen mit dem Schaden.
+- **Bewegung:** flaches, sich verjüngendes Band hinter dem Schiff, Triebwerksflamme als Ocker-Dreieck, länger mit der Geschwindigkeit.
+- **UI:** Kartonflächen, dunkle Schrift, Tuscherahmen und harte Schatten. Shop-Karten wirken wie gedruckte Karten: Seltenheitsband oben, Icon auf einer Scheibe, Schatten wächst beim Hover, Rückseite mit geometrischem Muster beim Reroll, Stempel „Sold“ beim Kauf, Rahmen in Blau bei gesperrten Angeboten. Hover-, Kauf- und Auswahlanimationen sind erhalten. Bei wenig LP pulsiert ein roter Rahmen am Bildrand.
 
 ### Grafikoptionen
 
 In den Einstellungen unter „Graphics“, je 0–100 % und gespeichert:
-- Screen Effects (CRT: Scanlines, Grain, Aberration)
-- Bloom
 - Screen Shake
-- Particles (steuert auch Sterne, Nebel-Detail, das Partikellimit, die Formen und den Staub im Menü)
+- Particles (Partikellimit, Formen und Papierpartikel im Menü)
 
-Für schwache Hardware: Screen Effects und Bloom auf 0 % schalten nur die Canvases ab. Particles reduziert außerdem die Noise-Oktaven des Menü-Shaders.
+Die alten Werte `crt` und `bloom` bleiben in `settings.txt` erhalten, damit bestehende Speicherstände unverändert laden. Sie haben keine Wirkung mehr und erscheinen nicht in den Einstellungen.
 
 ### Performance
 
-- Die Welt wird nach Blend-Modus gruppiert gezeichnet: erst alle additiven Glows, dann alle festen Formen. So bleibt das automatische Batching von LÖVE 11 wirksam.
-- Gemessen (vor dem Wellen-Umbau) mit 320 Gegnern, 40 Projektilen, 150 Kristallen, 900 Partikeln und 60 Schadenszahlen: 18 Blend-Wechsel pro Frame, ca. 1,8 ms CPU für die Welt (LuaJIT, GPU gestubbt). Waffeneffekte kommen als eigene Blend-Gruppen dazu.
-- Facettierte Körper laufen über einen Dreiecks-Batcher (`src/batch.lua`): ein gestreamtes Mesh, beschrieben per FFI, ein Draw-Call pro Objektgruppe. Pro Gegner bleiben drei bis vier Linienaufrufe für Kanten und Innenelement.
-- Gemessen im echten LÖVE mit 350 Gegnern: ca. 5–7 ms CPU für `love.draw` (Desktop, LuaJIT). Den GPU-Anteil kann der Offscreen-Treiber nicht realistisch messen.
+- Körper laufen über einen Dreiecks-Batcher (`src/batch.lua`): ein gestreamtes Mesh, beschrieben per FFI, ein Draw-Call pro Gruppe (Schatten, Flächen). Konturen und Innenelemente sind einfache Linienaufrufe.
+- Kein Postprocessing, keine Canvases, nur normales Alpha-Blending: günstig für Steam Deck und Mobile.
+- Gemessen im echten LÖVE mit über 200 Gegnern (Crowd-Screenshot): ca. 6 ms CPU für `love.draw` bei 1280×720 und ca. 2 ms bei 720×1280 (Desktop, LuaJIT, Offscreen-Treiber). Den GPU-Anteil kann der Offscreen-Treiber nicht realistisch messen.
 
 ### Shader prüfen
 

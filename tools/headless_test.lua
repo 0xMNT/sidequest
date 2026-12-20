@@ -45,7 +45,8 @@ end
 local function newCanvas(w, h)
     num(w, "canvas w"); num(h, "canvas h")
     assert(w >= 1 and h >= 1, "canvas size")
-    return { isCanvas = true, getDimensions = function() return w, h end }
+    return { isCanvas = true, getDimensions = function() return w, h end,
+             newImageData = function() return love.image.newImageData(w, h) end }
 end
 local batchStats = { verts = 0, flushes = 0 }
 local meshCount = 0
@@ -98,7 +99,8 @@ local graphics = setmetatable({
     printf = function(s, x, y, limit, align, ...)
         assert(type(s) == "string", "printf needs string"); checkNums("printf", x, y, limit, ...)
     end,
-    setBlendMode = function(m) assert(m == "add" or m == "alpha", m) end,
+    -- print style: no additive glow anywhere ("replace" only builds the font atlas)
+    setBlendMode = function(m) assert(m == "alpha" or m == "replace", "blend mode " .. tostring(m)) end,
 }, { __index = function() return function() end end })
 
 local pushDepth = 0
@@ -451,7 +453,6 @@ assert(game.settingsPage == "controls" and #game:menuItems() == 1, "controls pag
 for _ = 1, 30 do frame() end
 love.keypressed("escape", "escape")
 assert(game.state == "settings" and not game.settingsPage and game.menuIndex == ci, "back from controls")
-assert(meshCount >= 1, "menu meshes not built")
 love.keypressed("escape", "escape")
 assert(game.state == "menu" and game.menuIndex == 2, "settings back")
 love.keypressed("up", "up")
@@ -648,7 +649,7 @@ for _, v in ipairs({ 0, 1 }) do
     for _ = 1, 60 do frame(); love.draw() end
 end
 for k, v in pairs(saved) do game.settings[k] = v end
-assert(shaderStats.sends > 0, "shaders never received uniforms")
+assert(shaderStats.sends > 0, "background shader never received uniforms")
 
 -- Forced game over: stinger plays, music stops, restart brings the game music back
 game:activate("restart"); for _ = 1, 90 do frame() end
